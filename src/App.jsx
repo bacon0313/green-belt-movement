@@ -789,8 +789,8 @@ function useLatestWarning(latestWarning, isInitialSnapshotLoaded, shouldVibrate)
       navigator.vibrate([300, 100, 300])
     }
 
-    const fadeTimeout = window.setTimeout(() => setIsFading(true), 1700)
-    const closeTimeout = window.setTimeout(() => setActiveWarning(null), 2000)
+    const fadeTimeout = window.setTimeout(() => setIsFading(true), 3200)
+    const closeTimeout = window.setTimeout(() => setActiveWarning(null), 3500)
     return () => {
       window.clearTimeout(fadeTimeout)
       window.clearTimeout(closeTimeout)
