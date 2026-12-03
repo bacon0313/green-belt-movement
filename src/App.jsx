@@ -2747,30 +2747,6 @@ function AdminView({ gameState }) {
 
   return (
     <main className="mx-auto max-w-5xl space-y-6 px-5 pb-12">
-      <section className="card border-2 border-leaf/20">
-        <div className="flex flex-wrap items-center justify-between gap-5">
-          <div>
-            <p className="text-sm font-bold uppercase tracking-widest text-leaf">{t('admin.sessionTimer')}</p>
-            <p className={`mt-2 text-5xl font-black tabular-nums sm:text-6xl ${timerOverTarget ? 'animate-pulse text-orange-600' : 'text-forest'}`}>{formatSessionTime(sessionTimer.elapsedSeconds)}</p>
-            <p className="mt-1 text-sm font-bold text-forest/60">{t('admin.elapsedTime')}</p>
-          </div>
-          <div className="min-w-[220px] rounded-2xl bg-cream p-4 text-center">
-            <p className="text-sm font-bold text-forest/70">{t('admin.targetTime')}</p>
-            <p className={`mt-1 text-3xl font-black tabular-nums ${timerOverTarget ? 'text-orange-600' : 'text-forest'}`}>{formatSessionTime(sessionTimer.targetSeconds)}</p>
-            <div className="mt-3 flex justify-center gap-2">
-              <button className="rounded-xl border border-forest/15 bg-white px-4 py-2 font-black hover:bg-moss disabled:opacity-40" disabled={busy || sessionTimer.targetSeconds <= 60} onClick={() => adjustSessionTarget(-1)} type="button">−1 {t('admin.minute')}</button>
-              <button className="rounded-xl border border-forest/15 bg-white px-4 py-2 font-black hover:bg-moss disabled:opacity-40" disabled={busy} onClick={() => adjustSessionTarget(1)} type="button">+1 {t('admin.minute')}</button>
-            </div>
-          </div>
-          <div className="flex flex-wrap justify-center gap-2">
-            <button className="flex items-center gap-2 rounded-xl border border-forest/20 bg-white px-4 py-3 font-bold text-forest hover:bg-moss disabled:cursor-not-allowed disabled:opacity-40" disabled={busy || gameState.phase !== 'PHASE_1' || Boolean(gameState.phase1?.townHallPaused)} onClick={toggleSessionTimer} type="button">
-              {sessionTimer.startedAt > 0 ? <Pause size={17} /> : <Play size={17} />}
-              {timerControlLabel}
-            </button>
-            <button className="flex items-center gap-2 rounded-xl border border-clay/30 px-4 py-3 font-bold text-clay hover:bg-orange-50 disabled:opacity-40" disabled={busy} onClick={resetSessionTimer} type="button"><RotateCcw size={17} />{t('admin.resetTimer')}</button>
-          </div>
-        </div>
-      </section>
       <section className="card">
         <div className="mb-8 flex flex-wrap items-center justify-between gap-4"><div><p className="text-sm font-bold uppercase tracking-widest text-leaf">{t('admin.controlCenter')}</p><h2 className="text-3xl font-black">{t('admin.buildMovement')}</h2></div><span className="rounded-xl bg-moss px-4 py-3 font-black">{t(`phases.${gameState.phase}`)}</span></div>
         <button className="w-full rounded-2xl bg-forest px-5 py-5 text-lg font-black text-white hover:bg-leaf disabled:cursor-not-allowed disabled:opacity-40" disabled={busy || gameState.phase !== 'LOBBY'} onClick={startPhase1}>{t('admin.startPhase')}</button>
@@ -2799,6 +2775,30 @@ function AdminView({ gameState }) {
         <section className="card">
           <p className="text-sm font-bold uppercase tracking-widest text-leaf">{t('phase1.substageControls')}</p>
           <p className="mt-2 text-sm text-forest/70">{t('phase1.automaticAssignment')}</p>
+          <div className="mt-5 rounded-2xl border border-leaf/20 bg-moss/40 p-4">
+            <div className="flex flex-wrap items-center justify-between gap-4">
+              <div>
+                <p className="text-xs font-bold uppercase tracking-widest text-leaf">{t('admin.sessionTimer')}</p>
+                <p className={`mt-1 text-4xl font-black tabular-nums ${timerOverTarget ? 'animate-pulse text-orange-600' : 'text-forest'}`}>{formatSessionTime(sessionTimer.elapsedSeconds)}</p>
+                <p className="text-xs font-bold text-forest/60">{t('admin.elapsedTime')}</p>
+              </div>
+              <div className="rounded-xl bg-white/80 p-3 text-center">
+                <p className="text-xs font-bold text-forest/70">{t('admin.targetTime')}</p>
+                <p className={`text-2xl font-black tabular-nums ${timerOverTarget ? 'text-orange-600' : 'text-forest'}`}>{formatSessionTime(sessionTimer.targetSeconds)}</p>
+                <div className="mt-2 flex justify-center gap-2">
+                  <button className="rounded-lg border border-forest/15 bg-white px-3 py-1.5 text-sm font-black hover:bg-moss disabled:opacity-40" disabled={busy || sessionTimer.targetSeconds <= 60} onClick={() => adjustSessionTarget(-1)} type="button">−1 {t('admin.minute')}</button>
+                  <button className="rounded-lg border border-forest/15 bg-white px-3 py-1.5 text-sm font-black hover:bg-moss disabled:opacity-40" disabled={busy} onClick={() => adjustSessionTarget(1)} type="button">+1 {t('admin.minute')}</button>
+                </div>
+              </div>
+              <div className="flex flex-wrap justify-center gap-2">
+                <button className="flex items-center gap-2 rounded-xl border border-forest/20 bg-white px-4 py-3 font-bold text-forest hover:bg-moss disabled:cursor-not-allowed disabled:opacity-40" disabled={busy || gameState.phase !== 'PHASE_1' || Boolean(gameState.phase1?.townHallPaused)} onClick={toggleSessionTimer} type="button">
+                  {sessionTimer.startedAt > 0 ? <Pause size={17} /> : <Play size={17} />}
+                  {timerControlLabel}
+                </button>
+                <button className="flex items-center gap-2 rounded-xl border border-clay/30 bg-white px-4 py-3 font-bold text-clay hover:bg-orange-50 disabled:opacity-40" disabled={busy} onClick={resetSessionTimer} type="button"><RotateCcw size={17} />{t('admin.resetTimer')}</button>
+              </div>
+            </div>
+          </div>
           <div className="mt-5">
             <p className="text-sm font-bold text-forest/70">{t('phase1.roleLimits')}</p>
             <div className="mt-3 grid gap-3 md:grid-cols-3">
