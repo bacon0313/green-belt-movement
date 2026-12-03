@@ -84,6 +84,11 @@ const DEFAULT_EMERGENCY_EVENT = {
   targetClicks: 80,
   targetColor: null,
 }
+const DEFAULT_SESSION_TIMER = {
+  elapsedSeconds: 0,
+  startedAt: 0,
+  targetSeconds: 600,
+}
 const DEFAULT_GOALS = { trees: 1500, petitions: 12000 }
 const MIN_ACTION_COOLDOWN_MS = 2000
 
@@ -104,6 +109,44 @@ function mergeUpgrades(value) {
 
 function mergeEmergencyEvent(value) {
   return { ...DEFAULT_EMERGENCY_EVENT, ...(value || {}) }
+}
+
+function mergeSessionTimer(value) {
+  return {
+    elapsedSeconds: Math.max(0, Number(value?.elapsedSeconds) || 0),
+    startedAt: Math.max(0, Number(value?.startedAt) || 0),
+    targetSeconds: Math.max(60, Number(value?.targetSeconds) || DEFAULT_SESSION_TIMER.targetSeconds),
+  }
+}
+
+function getElapsedSessionSeconds(timer, now = Date.now()) {
+  const sessionTimer = mergeSessionTimer(timer)
+  const runningSeconds = sessionTimer.startedAt > 0
+    ? Math.max(0, Math.floor((now - sessionTimer.startedAt) / 1000))
+    : 0
+  return sessionTimer.elapsedSeconds + runningSeconds
+}
+
+function formatSessionTime(totalSeconds) {
+  const minutes = Math.floor(Math.max(0, totalSeconds) / 60)
+  const seconds = Math.max(0, totalSeconds) % 60
+  return `${String(minutes).padStart(2, '0')}:${String(seconds).padStart(2, '0')}`
+}
+
+function useSessionTimer(timer) {
+  const [now, setNow] = useState(Date.now())
+  const sessionTimer = mergeSessionTimer(timer)
+
+  useEffect(() => {
+    if (!sessionTimer.startedAt) return undefined
+    const interval = window.setInterval(() => setNow(Date.now()), 250)
+    return () => window.clearInterval(interval)
+  }, [sessionTimer.startedAt])
+
+  return {
+    elapsedSeconds: getElapsedSessionSeconds(sessionTimer, now),
+    targetSeconds: sessionTimer.targetSeconds,
+  }
 }
 
 function vibrateDevice() {
@@ -144,6 +187,7 @@ const DEFAULT_GAME_STATE = {
   phase: 'LOBBY',
   resetAt: 0,
   endingAt: 0,
+  sessionTimer: DEFAULT_SESSION_TIMER,
   trees: 0,
   seeds: 100,
   sharedSeeds: 100,
@@ -320,6 +364,7 @@ function useGameState() {
         setGameState({
           ...DEFAULT_GAME_STATE,
           ...value,
+          sessionTimer: mergeSessionTimer(value.sessionTimer),
           seeds: value.sharedSeeds ?? value.seeds ?? DEFAULT_GAME_STATE.seeds,
           sharedSeeds: value.sharedSeeds ?? value.seeds ?? DEFAULT_GAME_STATE.sharedSeeds,
           goals: mergeGoals(value.goals),
@@ -355,6 +400,11 @@ function useGameState() {
         : migratePlayerAPToGroups(current.players, current.organizationAP)
       return {
           ...current,
+          sessionTimer: mergeSessionTimer(current.sessionTimer || (
+            current.phase === 'PHASE_1' && !current.phase1?.townHallPaused
+              ? { ...DEFAULT_SESSION_TIMER, startedAt: Date.now() }
+              : DEFAULT_SESSION_TIMER
+          )),
           seeds: current.sharedSeeds ?? current.seeds ?? DEFAULT_GAME_STATE.sharedSeeds,
           sharedSeeds: current.sharedSeeds ?? current.seeds ?? DEFAULT_GAME_STATE.sharedSeeds,
           goals: mergeGoals(current.goals),
@@ -502,11 +552,17 @@ function usePhase1AutoFinish(gameState) {
         && Number(current.petitions || 0) >= goals.petitions
       const endingAt = Number(current.endingAt || 0)
       if (!goalsReached && (!endingAt || Date.now() < endingAt)) return undefined
+      const sessionTimer = mergeSessionTimer(current.sessionTimer)
       return {
         ...current,
         phase: 'FINISHED',
         finishedAt: Date.now(),
         endingAt: 0,
+        sessionTimer: {
+          ...sessionTimer,
+          elapsedSeconds: getElapsedSessionSeconds(sessionTimer),
+          startedAt: 0,
+        },
         rally: { ...(current.rally || {}), active: false },
         emergency: { ...mergeEmergencyEvent(current.emergency), active: false },
         phase1: {
@@ -2115,6 +2171,8 @@ function PlayerView({ gameState }) {
 
 function ScreenView({ gameState, onReturnToLobby, isResetting, resetError }) {
   const { t } = useLanguage()
+  const sessionTimer = useSessionTimer(gameState.sessionTimer)
+  const timerOverTarget = sessionTimer.elapsedSeconds > sessionTimer.targetSeconds
   const players = Object.values(gameState.players || {})
   const mvpPlayers = getRankedPlayers(gameState.players).slice(0, 3)
   const goals = mergeGoals(gameState.goals)
@@ -2172,8 +2230,12 @@ function ScreenView({ gameState, onReturnToLobby, isResetting, resetError }) {
       <FinalCountdownBanner endingAt={gameState.endingAt} stage />
       <section className={`relative grid min-h-0 flex-[0_0_22%] grid-cols-[1fr_320px] gap-4 rounded-3xl p-4 transition-colors duration-700 ${forestTheme}`}>
         {recentActionCount > 10 && <div className="absolute left-1/2 top-2 z-30 -translate-x-1/2 animate-bounce rounded-full bg-orange-500 px-6 py-2 text-sm lg:text-xl font-black text-white shadow-2xl">🔥 COMMUNITY COMBO!</div>}
-        <div className="flex min-w-0 items-center justify-between gap-4">
-          <div className="min-w-0"><p className="text-sm lg:text-base uppercase tracking-widest opacity-75">{t('screen.currentPhase')}</p><h2 className="truncate text-2xl font-black lg:text-4xl">{t(`phases.${gameState.phase}`)} · {t(`phase1.${gameState.phase1?.substage === 'WAVE_1' ? 'waveOne' : gameState.phase1?.substage === 'WAVE_2' ? 'waveTwo' : 'waveThree'}`)}</h2></div>
+        <div className="flex min-w-0 items-center justify-between gap-3">
+          <div className="min-w-0"><p className="text-sm lg:text-base uppercase tracking-widest opacity-75">{t('screen.currentPhase')}</p><h2 className="truncate text-xl font-black lg:text-4xl">{t(`phases.${gameState.phase}`)} · {t(`phase1.${gameState.phase1?.substage === 'WAVE_1' ? 'waveOne' : gameState.phase1?.substage === 'WAVE_2' ? 'waveTwo' : 'waveThree'}`)}</h2></div>
+          <div className={`shrink-0 rounded-xl bg-white/70 px-3 py-2 text-center font-bold shadow-sm ${timerOverTarget ? 'animate-pulse text-orange-700' : 'text-forest/75'}`}>
+            <p className="text-[10px] uppercase tracking-wider lg:text-xs">{t('screen.sessionTimer')}</p>
+            <p className="text-sm tabular-nums lg:text-xl">⏱ {formatSessionTime(sessionTimer.elapsedSeconds)} / {formatSessionTime(sessionTimer.targetSeconds)}</p>
+          </div>
           <div className="text-right"><p className="text-2xl lg:text-4xl font-black">{players.length}</p><p className="text-xs lg:text-sm opacity-75">{t('screen.playersJoined')}</p></div>
         </div>
         <aside className="min-h-0 overflow-hidden rounded-2xl bg-black/10 p-3">
@@ -2245,6 +2307,8 @@ function AdminView({ gameState }) {
   const { t } = useLanguage()
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
+  const sessionTimer = useSessionTimer(gameState.sessionTimer)
+  const timerOverTarget = sessionTimer.elapsedSeconds > sessionTimer.targetSeconds
   const players = Object.values(gameState.players || {})
   const goals = mergeGoals(gameState.goals)
   const stats = useMemo(() => ({ Players: players.length, Trees: gameState.trees, Signatures: gameState.petitions }), [gameState, players.length])
@@ -2259,6 +2323,56 @@ function AdminView({ gameState }) {
     } catch (stateError) {
       setError(`Unable to update game state: ${stateError.message}`)
     } finally { setBusy(false) }
+  }
+
+  async function adjustSessionTarget(minutes) {
+    if (!database) return
+    setBusy(true)
+    try {
+      const result = await runTransaction(ref(database, 'gameState'), (current) => {
+        if (!current) return undefined
+        const timer = mergeSessionTimer(current.sessionTimer)
+        return {
+          ...current,
+          sessionTimer: {
+            ...timer,
+            targetSeconds: Math.max(60, timer.targetSeconds + minutes * 60),
+          },
+        }
+      })
+      if (!result.committed) throw new Error(t('admin.sessionTimerUpdateFailed'))
+      setError('')
+    } catch (timerError) {
+      setError(`${t('admin.sessionTimerUpdateFailed')}: ${timerError.message}`)
+    } finally {
+      setBusy(false)
+    }
+  }
+
+  async function resetSessionTimer() {
+    if (!database) return
+    setBusy(true)
+    try {
+      const result = await runTransaction(ref(database, 'gameState'), (current) => {
+        if (!current) return undefined
+        const timer = mergeSessionTimer(current.sessionTimer)
+        const shouldRun = current.phase === 'PHASE_1' && !current.phase1?.townHallPaused
+        return {
+          ...current,
+          sessionTimer: {
+            ...timer,
+            elapsedSeconds: 0,
+            startedAt: shouldRun ? Date.now() : 0,
+          },
+        }
+      })
+      if (!result.committed) throw new Error(t('admin.sessionTimerUpdateFailed'))
+      setError('')
+    } catch (timerError) {
+      setError(`${t('admin.sessionTimerUpdateFailed')}: ${timerError.message}`)
+    } finally {
+      setBusy(false)
+    }
   }
 
   async function removePlayer(playerId) {
@@ -2377,6 +2491,11 @@ function AdminView({ gameState }) {
         return {
           ...current,
           phase: 'PHASE_1',
+          sessionTimer: {
+            ...mergeSessionTimer(current.sessionTimer),
+            elapsedSeconds: 0,
+            startedAt: Date.now(),
+          },
           endingAt: 0,
           finishedAt: null,
           trees: 0,
@@ -2425,13 +2544,41 @@ function AdminView({ gameState }) {
   }
 
   async function toggleTownHall() {
-    const paused = gameState.phase1?.townHallPaused
-    await changeState(paused
-      ? {
-          'phase1/townHallPaused': false,
-          'phase1/momentumBoost': { active: true, endsAt: Date.now() + 30000 },
+    if (!database) return
+    setBusy(true)
+    try {
+      const result = await runTransaction(ref(database, 'gameState'), (current) => {
+        if (current?.phase !== 'PHASE_1') return undefined
+        const now = Date.now()
+        const wasPaused = Boolean(current.phase1?.townHallPaused)
+        const sessionTimer = mergeSessionTimer(current.sessionTimer)
+        return {
+          ...current,
+          sessionTimer: wasPaused
+            ? {
+                ...sessionTimer,
+                elapsedSeconds: getElapsedSessionSeconds(sessionTimer, now),
+                startedAt: now,
+              }
+            : {
+                ...sessionTimer,
+                elapsedSeconds: getElapsedSessionSeconds(sessionTimer, now),
+                startedAt: 0,
+              },
+          phase1: {
+            ...current.phase1,
+            townHallPaused: !wasPaused,
+            ...(wasPaused ? { momentumBoost: { active: true, endsAt: now + 30000 } } : {}),
+          },
         }
-      : { 'phase1/townHallPaused': true })
+      })
+      if (!result.committed) throw new Error(t('admin.sessionTimerUpdateFailed'))
+      setError('')
+    } catch (timerError) {
+      setError(`${t('admin.sessionTimerUpdateFailed')}: ${timerError.message}`)
+    } finally {
+      setBusy(false)
+    }
   }
 
   async function toggleBulldozer() {
@@ -2454,6 +2601,11 @@ function AdminView({ gameState }) {
         return {
           ...current,
           phase: 'LOBBY',
+          sessionTimer: {
+            ...mergeSessionTimer(current.sessionTimer),
+            elapsedSeconds: 0,
+            startedAt: 0,
+          },
           endingAt: 0,
           finishedAt: null,
           resetAt: Date.now(),
@@ -2560,6 +2712,24 @@ function AdminView({ gameState }) {
 
   return (
     <main className="mx-auto max-w-5xl space-y-6 px-5 pb-12">
+      <section className="card border-2 border-leaf/20">
+        <div className="flex flex-wrap items-center justify-between gap-5">
+          <div>
+            <p className="text-sm font-bold uppercase tracking-widest text-leaf">{t('admin.sessionTimer')}</p>
+            <p className={`mt-2 text-5xl font-black tabular-nums sm:text-6xl ${timerOverTarget ? 'animate-pulse text-orange-600' : 'text-forest'}`}>{formatSessionTime(sessionTimer.elapsedSeconds)}</p>
+            <p className="mt-1 text-sm font-bold text-forest/60">{t('admin.elapsedTime')}</p>
+          </div>
+          <div className="min-w-[220px] rounded-2xl bg-cream p-4 text-center">
+            <p className="text-sm font-bold text-forest/70">{t('admin.targetTime')}</p>
+            <p className={`mt-1 text-3xl font-black tabular-nums ${timerOverTarget ? 'text-orange-600' : 'text-forest'}`}>{formatSessionTime(sessionTimer.targetSeconds)}</p>
+            <div className="mt-3 flex justify-center gap-2">
+              <button className="rounded-xl border border-forest/15 bg-white px-4 py-2 font-black hover:bg-moss disabled:opacity-40" disabled={busy || sessionTimer.targetSeconds <= 60} onClick={() => adjustSessionTarget(-1)} type="button">−1 {t('admin.minute')}</button>
+              <button className="rounded-xl border border-forest/15 bg-white px-4 py-2 font-black hover:bg-moss disabled:opacity-40" disabled={busy} onClick={() => adjustSessionTarget(1)} type="button">+1 {t('admin.minute')}</button>
+            </div>
+          </div>
+          <button className="flex items-center gap-2 rounded-xl border border-clay/30 px-4 py-3 font-bold text-clay hover:bg-orange-50 disabled:opacity-40" disabled={busy} onClick={resetSessionTimer} type="button"><RotateCcw size={17} />{t('admin.resetTimer')}</button>
+        </div>
+      </section>
       <section className="card">
         <div className="mb-8 flex flex-wrap items-center justify-between gap-4"><div><p className="text-sm font-bold uppercase tracking-widest text-leaf">{t('admin.controlCenter')}</p><h2 className="text-3xl font-black">{t('admin.buildMovement')}</h2></div><span className="rounded-xl bg-moss px-4 py-3 font-black">{t(`phases.${gameState.phase}`)}</span></div>
         <button className="w-full rounded-2xl bg-forest px-5 py-5 text-lg font-black text-white hover:bg-leaf disabled:cursor-not-allowed disabled:opacity-40" disabled={busy || gameState.phase !== 'LOBBY'} onClick={startPhase1}>{t('admin.startPhase')}</button>

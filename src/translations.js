@@ -97,6 +97,7 @@ const translations = {
     },
     screen: {
       currentPhase: 'Current phase',
+      sessionTimer: 'Session time',
       playersJoined: 'players joined',
       communityRally: 'Community Rally',
       megaRallyActive: 'Mega Rally',
@@ -153,6 +154,12 @@ const translations = {
     },
     admin: {
       controlCenter: 'Control center',
+      sessionTimer: 'Session Timer',
+      elapsedTime: 'Elapsed time',
+      targetTime: 'Target time',
+      minute: 'min',
+      resetTimer: 'Reset Timer',
+      sessionTimerUpdateFailed: 'Unable to update the session timer',
       buildMovement: 'Phase 1: Build the Movement',
       startPhase: 'Start Phase 1',
       victoryGoals: 'Phase 1 victory goals',
@@ -509,6 +516,7 @@ const translations = {
     },
     screen: {
       currentPhase: '目前階段',
+      sessionTimer: '課堂時間',
       playersJoined: '位玩家已加入',
       communityRally: '社區集會',
       megaRallyActive: 'Mega Rally',
@@ -565,6 +573,12 @@ const translations = {
     },
     admin: {
       controlCenter: '控制中心',
+      sessionTimer: '課堂控場計時器',
+      elapsedTime: '已進行時間',
+      targetTime: '目標時間設定',
+      minute: '分鐘',
+      resetTimer: '歸零重置',
+      sessionTimerUpdateFailed: '無法更新課堂計時器',
       buildMovement: 'Phase 1：建立行動',
       startPhase: '開始 Phase 1',
       victoryGoals: 'Phase 1 勝利目標',
