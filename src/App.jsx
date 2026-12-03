@@ -8,7 +8,7 @@ import {
   set,
   update,
 } from 'firebase/database'
-import { AlertTriangle, ArrowRight, Leaf, Monitor, RotateCcw, Sprout, Users } from 'lucide-react'
+import { AlertTriangle, ArrowRight, Leaf, Monitor, Pause, Play, RotateCcw, Sprout, Users } from 'lucide-react'
 import { QRCodeSVG } from 'qrcode.react'
 import { database, isFirebaseConfigured } from './firebaseConfig'
 import { LanguageProvider, useLanguage } from './LanguageContext'
@@ -88,6 +88,7 @@ const DEFAULT_SESSION_TIMER = {
   elapsedSeconds: 0,
   startedAt: 0,
   targetSeconds: 600,
+  manuallyPaused: false,
 }
 const DEFAULT_GOALS = { trees: 1500, petitions: 12000 }
 const MIN_ACTION_COOLDOWN_MS = 2000
@@ -116,6 +117,7 @@ function mergeSessionTimer(value) {
     elapsedSeconds: Math.max(0, Number(value?.elapsedSeconds) || 0),
     startedAt: Math.max(0, Number(value?.startedAt) || 0),
     targetSeconds: Math.max(60, Number(value?.targetSeconds) || DEFAULT_SESSION_TIMER.targetSeconds),
+    manuallyPaused: Boolean(value?.manuallyPaused),
   }
 }
 
@@ -146,6 +148,8 @@ function useSessionTimer(timer) {
   return {
     elapsedSeconds: getElapsedSessionSeconds(sessionTimer, now),
     targetSeconds: sessionTimer.targetSeconds,
+    startedAt: sessionTimer.startedAt,
+    manuallyPaused: sessionTimer.manuallyPaused,
   }
 }
 
@@ -2309,6 +2313,11 @@ function AdminView({ gameState }) {
   const [error, setError] = useState('')
   const sessionTimer = useSessionTimer(gameState.sessionTimer)
   const timerOverTarget = sessionTimer.elapsedSeconds > sessionTimer.targetSeconds
+  const timerControlLabel = gameState.phase !== 'PHASE_1'
+    ? t(gameState.phase === 'LOBBY' ? 'admin.timerNotStarted' : 'admin.timerEnded')
+    : gameState.phase1?.townHallPaused
+      ? t('admin.timerPausedByTownHall')
+      : t(sessionTimer.startedAt > 0 ? 'admin.pauseTimer' : 'admin.resumeTimer')
   const players = Object.values(gameState.players || {})
   const goals = mergeGoals(gameState.goals)
   const stats = useMemo(() => ({ Players: players.length, Trees: gameState.trees, Signatures: gameState.petitions }), [gameState, players.length])
@@ -2356,7 +2365,9 @@ function AdminView({ gameState }) {
       const result = await runTransaction(ref(database, 'gameState'), (current) => {
         if (!current) return undefined
         const timer = mergeSessionTimer(current.sessionTimer)
-        const shouldRun = current.phase === 'PHASE_1' && !current.phase1?.townHallPaused
+        const shouldRun = current.phase === 'PHASE_1'
+          && !current.phase1?.townHallPaused
+          && !timer.manuallyPaused
         return {
           ...current,
           sessionTimer: {
@@ -2495,6 +2506,7 @@ function AdminView({ gameState }) {
             ...mergeSessionTimer(current.sessionTimer),
             elapsedSeconds: 0,
             startedAt: Date.now(),
+            manuallyPaused: false,
           },
           endingAt: 0,
           finishedAt: null,
@@ -2554,21 +2566,43 @@ function AdminView({ gameState }) {
         const sessionTimer = mergeSessionTimer(current.sessionTimer)
         return {
           ...current,
-          sessionTimer: wasPaused
-            ? {
-                ...sessionTimer,
-                elapsedSeconds: getElapsedSessionSeconds(sessionTimer, now),
-                startedAt: now,
-              }
-            : {
-                ...sessionTimer,
-                elapsedSeconds: getElapsedSessionSeconds(sessionTimer, now),
-                startedAt: 0,
-              },
+          sessionTimer: {
+            ...sessionTimer,
+            elapsedSeconds: getElapsedSessionSeconds(sessionTimer, now),
+            startedAt: wasPaused && !sessionTimer.manuallyPaused ? now : 0,
+          },
           phase1: {
             ...current.phase1,
             townHallPaused: !wasPaused,
             ...(wasPaused ? { momentumBoost: { active: true, endsAt: now + 30000 } } : {}),
+          },
+        }
+      })
+      if (!result.committed) throw new Error(t('admin.sessionTimerUpdateFailed'))
+      setError('')
+    } catch (timerError) {
+      setError(`${t('admin.sessionTimerUpdateFailed')}: ${timerError.message}`)
+    } finally {
+      setBusy(false)
+    }
+  }
+
+  async function toggleSessionTimer() {
+    if (!database) return
+    setBusy(true)
+    try {
+      const result = await runTransaction(ref(database, 'gameState'), (current) => {
+        if (current?.phase !== 'PHASE_1' || current.phase1?.townHallPaused) return undefined
+        const now = Date.now()
+        const timer = mergeSessionTimer(current.sessionTimer)
+        const shouldPause = timer.startedAt > 0
+        return {
+          ...current,
+          sessionTimer: {
+            ...timer,
+            elapsedSeconds: getElapsedSessionSeconds(timer, now),
+            startedAt: shouldPause ? 0 : now,
+            manuallyPaused: shouldPause,
           },
         }
       })
@@ -2605,6 +2639,7 @@ function AdminView({ gameState }) {
             ...mergeSessionTimer(current.sessionTimer),
             elapsedSeconds: 0,
             startedAt: 0,
+            manuallyPaused: false,
           },
           endingAt: 0,
           finishedAt: null,
@@ -2727,7 +2762,13 @@ function AdminView({ gameState }) {
               <button className="rounded-xl border border-forest/15 bg-white px-4 py-2 font-black hover:bg-moss disabled:opacity-40" disabled={busy} onClick={() => adjustSessionTarget(1)} type="button">+1 {t('admin.minute')}</button>
             </div>
           </div>
-          <button className="flex items-center gap-2 rounded-xl border border-clay/30 px-4 py-3 font-bold text-clay hover:bg-orange-50 disabled:opacity-40" disabled={busy} onClick={resetSessionTimer} type="button"><RotateCcw size={17} />{t('admin.resetTimer')}</button>
+          <div className="flex flex-wrap justify-center gap-2">
+            <button className="flex items-center gap-2 rounded-xl border border-forest/20 bg-white px-4 py-3 font-bold text-forest hover:bg-moss disabled:cursor-not-allowed disabled:opacity-40" disabled={busy || gameState.phase !== 'PHASE_1' || Boolean(gameState.phase1?.townHallPaused)} onClick={toggleSessionTimer} type="button">
+              {sessionTimer.startedAt > 0 ? <Pause size={17} /> : <Play size={17} />}
+              {timerControlLabel}
+            </button>
+            <button className="flex items-center gap-2 rounded-xl border border-clay/30 px-4 py-3 font-bold text-clay hover:bg-orange-50 disabled:opacity-40" disabled={busy} onClick={resetSessionTimer} type="button"><RotateCcw size={17} />{t('admin.resetTimer')}</button>
+          </div>
         </div>
       </section>
       <section className="card">
