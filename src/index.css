@@ -65,6 +65,15 @@ button:active {
   border: 8px solid rgba(239, 68, 68, 0.15);
 }
 
+@keyframes warning-screen-pulse {
+  0%, 100% { box-shadow: inset 0 0 0 8px rgba(220, 38, 38, 0.9); }
+  50% { box-shadow: inset 0 0 0 16px rgba(239, 68, 68, 1); }
+}
+
+.warning-screen-pulse {
+  animation: warning-screen-pulse 0.6s ease-in-out infinite;
+}
+
 @keyframes card-rise-in {
   from { opacity: 0; transform: translateY(10px) scale(0.98); }
   to { opacity: 1; transform: translateY(0) scale(1); }

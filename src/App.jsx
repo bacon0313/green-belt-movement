@@ -241,6 +241,7 @@ const DEFAULT_GAME_STATE = {
   players: {},
   rally: { active: false, endsAt: 0 },
   activityFeed: {},
+  latestWarning: null,
   roleLevels: DEFAULT_ROLE_LEVELS,
   organizationAP: DEFAULT_ORGANIZATION_AP,
   upgrades: DEFAULT_UPGRADES,
@@ -382,6 +383,44 @@ const OPPOSITION_EVENTS = [
   { id: 'political-pressure', label: 'Political Pressure', message: 'Opposition leaders are trying to silence the movement.', impact: 'both', ratio: 0.05 },
 ]
 
+const WARNING_COPY = {
+  deforestation: {
+    titleEn: 'DEFORESTATION ALERT!',
+    titleZh: '濫伐警報！',
+    descriptionZh: '新道路正在威脅森林。',
+  },
+  misinformation: {
+    titleEn: 'MISINFORMATION WAVE!',
+    titleZh: '錯誤資訊浪潮！',
+    descriptionZh: '錯誤資訊正在社區中散播。',
+  },
+  'political-pressure': {
+    titleEn: 'POLITICAL PRESSURE!',
+    titleZh: '政治壓力！',
+    descriptionZh: '反制者正試圖讓這場行動噤聲。',
+  },
+  bulldozer: {
+    titleEn: 'BULLDOZER REGRESSION!',
+    titleZh: '推土機倒退危機！',
+    descriptionEn: 'Bulldozer Regression has been activated.',
+    descriptionZh: '推土機倒退危機已啟動。',
+  },
+}
+
+function createLatestWarning(type, lossEn, lossZh, id = Date.now(), descriptionEn = '') {
+  const copy = WARNING_COPY[type]
+  return {
+    id,
+    type,
+    titleEn: copy.titleEn,
+    titleZh: copy.titleZh,
+    descriptionEn: descriptionEn || copy.descriptionEn || '',
+    descriptionZh: copy.descriptionZh,
+    lossEn,
+    lossZh,
+  }
+}
+
 const EVENT_TRANSLATIONS = {
   'Deforestation Alert': ['admin.deforestation', 'events.deforestationMessage'],
   'Misinformation Wave': ['admin.misinformation', 'events.misinformationMessage'],
@@ -391,8 +430,10 @@ const EVENT_TRANSLATIONS = {
 function useGameState() {
   const { t } = useLanguage()
   const translationRef = useRef(t)
+  const initialSnapshotReceivedRef = useRef(false)
   const [gameState, setGameState] = useState(DEFAULT_GAME_STATE)
   const [connectionError, setConnectionError] = useState('')
+  const [isInitialSnapshotLoaded, setIsInitialSnapshotLoaded] = useState(false)
 
   useEffect(() => {
     translationRef.current = t
@@ -433,6 +474,10 @@ function useGameState() {
           roundAllocations: value.roundAllocations || {},
           roundResults: value.roundResults || {},
         })
+        if (!initialSnapshotReceivedRef.current) {
+          initialSnapshotReceivedRef.current = true
+          setIsInitialSnapshotLoaded(true)
+        }
         setConnectionError('')
       },
       (error) => setConnectionError(`${translationRef.current('common.unableToRead')}: ${error.message}`),
@@ -479,7 +524,7 @@ function useGameState() {
     return unsubscribe
   }, [])
 
-  return { gameState, connectionError }
+  return { gameState, connectionError, isInitialSnapshotLoaded }
 }
 
 function useRallyCountdown(rally) {
@@ -717,6 +762,84 @@ function OppositionBanner({ event }) {
       <AlertTriangle className="mt-0.5 shrink-0" size={20} />
       <div><p className="font-black">{titleKey ? t(titleKey) : event.title}</p><p className="text-sm">{message}</p></div>
     </div>
+  )
+}
+
+function useLatestWarning(latestWarning, isInitialSnapshotLoaded, shouldVibrate) {
+  const [activeWarning, setActiveWarning] = useState(null)
+  const [isFading, setIsFading] = useState(false)
+  const lastWarningId = useRef(null)
+  const hasObservedInitialWarning = useRef(false)
+
+  useEffect(() => {
+    if (!isInitialSnapshotLoaded) return undefined
+
+    const warningId = Number(latestWarning?.id || 0)
+    if (!hasObservedInitialWarning.current) {
+      hasObservedInitialWarning.current = true
+      lastWarningId.current = warningId
+      return undefined
+    }
+    if (!warningId || warningId === lastWarningId.current) return undefined
+
+    lastWarningId.current = warningId
+    setActiveWarning(latestWarning)
+    setIsFading(false)
+    if (shouldVibrate && typeof navigator !== 'undefined' && typeof navigator.vibrate === 'function') {
+      navigator.vibrate([300, 100, 300])
+    }
+
+    const fadeTimeout = window.setTimeout(() => setIsFading(true), 1700)
+    const closeTimeout = window.setTimeout(() => setActiveWarning(null), 2000)
+    return () => {
+      window.clearTimeout(fadeTimeout)
+      window.clearTimeout(closeTimeout)
+    }
+  }, [isInitialSnapshotLoaded, latestWarning?.id, shouldVibrate])
+
+  return {
+    activeWarning,
+    isFading,
+    dismissWarning: () => setActiveWarning(null),
+  }
+}
+
+function LatestWarningNotice({ warning, fading, onDismiss, screen = false }) {
+  const { language, t } = useLanguage()
+  if (!warning) return null
+
+  const title = language === 'zh' ? warning.titleZh : warning.titleEn
+  const description = language === 'zh' ? warning.descriptionZh : warning.descriptionEn
+  const loss = language === 'zh' ? warning.lossZh : warning.lossEn
+  const text = [description, loss].filter(Boolean).join(' ')
+
+  if (screen) {
+    return (
+      <div
+        className={`fixed left-1/2 top-4 z-[100] w-[min(92vw,900px)] -translate-x-1/2 rounded-2xl border-2 border-white/80 bg-red-700 px-5 py-4 text-center text-white shadow-2xl transition-opacity duration-300 ${fading ? 'opacity-0' : 'opacity-100'}`}
+        role="alert"
+      >
+        <p className="text-xl font-black uppercase tracking-wide lg:text-3xl">🚨 {title}</p>
+        <p className="mt-1 text-sm font-bold lg:text-lg">{text}</p>
+      </div>
+    )
+  }
+
+  return (
+    <button
+      aria-label={`${title}. ${text}`}
+      className={`fixed inset-0 z-[100] flex items-center justify-center bg-red-700 px-6 py-10 text-center text-white transition-opacity duration-300 ${fading ? 'opacity-0' : 'opacity-100'}`}
+      onClick={onDismiss}
+      role="alert"
+      type="button"
+    >
+      <span className="max-w-xl rounded-3xl border-2 border-white/50 bg-red-800/60 p-8 shadow-2xl">
+        <span className="block text-7xl" aria-hidden="true">🚨</span>
+        <span className="mt-4 block text-3xl font-black uppercase tracking-wide">{title}</span>
+        <span className="mt-4 block text-lg font-bold">{text}</span>
+        <span className="mt-8 block text-sm font-semibold text-white/80">{t('screen.dismissWarning')}</span>
+      </span>
+    </button>
   )
 }
 
@@ -2337,7 +2460,11 @@ function ScreenView({ gameState, onReturnToLobby, isResetting, resetError }) {
         </div>
         <div className="min-h-0 overflow-hidden rounded-2xl bg-white/85 p-3">
           <p className="text-xs lg:text-sm font-black uppercase tracking-widest text-leaf">{t('screen.movementProgress')}</p>
-          <div className="mt-2"><ProgressBar label={t('screen.treesPlanted')} value={gameState.trees} target={goals.trees} /><div className="mt-2"><ProgressBar color="bg-clay" label={t('screen.npcSignatures')} value={gameState.petitions} target={goals.petitions} /></div></div>
+          <div className="mt-2">
+            <ProgressBar label={t('screen.treesPlanted')} value={gameState.trees} target={goals.trees} />
+            {gameState.phase1?.bulldozer?.active && <p className="mt-2 animate-pulse rounded-lg bg-red-700 px-3 py-2 text-center text-xs font-black text-white lg:text-sm">🚜 {t('screen.bulldozerActive')}</p>}
+            <div className="mt-2"><ProgressBar color="bg-clay" label={t('screen.npcSignatures')} value={gameState.petitions} target={goals.petitions} /></div>
+          </div>
         </div>
         <div className="min-h-0 overflow-hidden rounded-2xl bg-white/85 p-3">
           <p className="text-xs lg:text-sm font-black uppercase tracking-widest text-clay">{t('screen.activityWall')}</p>
@@ -2475,19 +2602,33 @@ function AdminView({ gameState }) {
     if (!database) return
     setBusy(true)
     try {
-      await runTransaction(ref(database, 'gameState'), (current) => {
-        if (!current) return current
+      const result = await runTransaction(ref(database, 'gameState'), (current) => {
+        if (current?.phase !== 'PHASE_1') return undefined
         const trees = Number(current.trees || 0)
         const petitions = Number(current.petitions || 0)
         const treeLoss = event.impact === 'petitions' ? 0 : Math.ceil(trees * event.ratio)
         const petitionLoss = event.impact === 'trees' ? 0 : Math.ceil(petitions * event.ratio)
+        const now = Date.now()
+        const percentage = event.ratio * 100
+        const lossEn = event.impact === 'trees'
+          ? `${treeLoss} trees lost (${percentage}%).`
+          : event.impact === 'petitions'
+            ? `${petitionLoss} petition signatures lost (${percentage}%).`
+            : `${treeLoss} trees and ${petitionLoss} petition signatures lost (${percentage}%).`
+        const lossZh = event.impact === 'trees'
+          ? `全班樹木減少 ${treeLoss} 棵（${percentage}%）。`
+          : event.impact === 'petitions'
+            ? `全班聯署減少 ${petitionLoss} 筆（${percentage}%）。`
+            : `全班樹木減少 ${treeLoss} 棵、聯署減少 ${petitionLoss} 筆（${percentage}%）。`
         return {
           ...current,
           trees: Math.max(0, trees - treeLoss),
           petitions: Math.max(0, petitions - petitionLoss),
           oppositionEvent: { title: event.label, message: `${event.message} ${treeLoss + petitionLoss} points lost.`, createdAt: serverTimestamp() },
+          latestWarning: createLatestWarning(event.id, lossEn, lossZh, now, event.message),
         }
       })
+      if (!result.committed) throw new Error(t('admin.warningUnavailable'))
       setError('')
     } catch (eventError) {
       setError(`Unable to trigger opposition event: ${eventError.message}`)
@@ -2543,6 +2684,7 @@ function AdminView({ gameState }) {
         return {
           ...current,
           phase: 'PHASE_1',
+          latestWarning: null,
           sessionTimer: {
             ...mergeSessionTimer(current.sessionTimer),
             elapsedSeconds: 0,
@@ -2657,14 +2799,36 @@ function AdminView({ gameState }) {
   }
 
   async function toggleBulldozer() {
-    const active = gameState.phase1?.bulldozer?.active
-    await changeState({
-      'phase1/bulldozer': {
-        active: !active,
-        truthExposes: 0,
-        lastTickAt: Date.now(),
-      },
-    })
+    if (!database) return
+    setBusy(true)
+    try {
+      const result = await runTransaction(ref(database, 'gameState'), (current) => {
+        if (current?.phase !== 'PHASE_1') return undefined
+        const now = Date.now()
+        const isActivating = !current.phase1?.bulldozer?.active
+        return {
+          ...current,
+          phase1: {
+            ...current.phase1,
+            bulldozer: { active: isActivating, truthExposes: 0, lastTickAt: now },
+          },
+          ...(isActivating ? {
+            latestWarning: createLatestWarning(
+              'bulldozer',
+              'Bulldozer Active: -5 trees / 2s.',
+              '推土機啟動中：每 2 秒減少 5 棵樹。',
+              now,
+            ),
+          } : {}),
+        }
+      })
+      if (!result.committed) throw new Error(t('admin.warningUnavailable'))
+      setError('')
+    } catch (warningError) {
+      setError(`${t('admin.warningUnavailable')}: ${warningError.message}`)
+    } finally {
+      setBusy(false)
+    }
   }
 
   async function resetGame() {
@@ -2699,6 +2863,7 @@ function AdminView({ gameState }) {
           ])),
           rally: { active: false, endsAt: 0 },
           oppositionEvent: null,
+          latestWarning: null,
           phase1: {
             ...DEFAULT_PHASE1_STATE,
             roleCounts: { ...DEFAULT_PHASE1_STATE.roleCounts },
@@ -2724,6 +2889,7 @@ function AdminView({ gameState }) {
       phase: 'PHASE_2_ROUND_1',
       phase2Event: null,
       oppositionEvent: null,
+      latestWarning: null,
       indicators: DEFAULT_INDICATORS,
       roundAllocations: {},
       roundResults: {},
@@ -2937,7 +3103,12 @@ function AppContent() {
   const [stageResetting, setStageResetting] = useState(false)
   const [stageResetError, setStageResetError] = useState('')
   const activeRole = requestedRole === 'player' ? 'player' : verifiedRole === requestedRole ? requestedRole : 'gate'
-  const { gameState, connectionError } = useGameState()
+  const { gameState, connectionError, isInitialSnapshotLoaded } = useGameState()
+  const { activeWarning, isFading, dismissWarning } = useLatestWarning(
+    gameState.latestWarning,
+    isInitialSnapshotLoaded,
+    activeRole === 'player',
+  )
   useEmergencyResolution(gameState.emergency)
   usePhase1AutoFinish(gameState)
   useSessionTimerAutoPause(gameState)
@@ -2961,7 +3132,7 @@ function AppContent() {
 
   if (activeRole === 'screen') {
     return (
-      <div className={gameState.emergency?.active ? 'emergency-flash h-screen w-screen overflow-hidden' : 'h-screen w-screen overflow-hidden'}>
+      <div className={`h-screen w-screen overflow-hidden ${gameState.emergency?.active ? 'emergency-flash' : ''} ${activeWarning ? 'warning-screen-pulse' : ''}`}>
         <LanguageToggle />
         <ScreenView
           gameState={gameState}
@@ -2969,6 +3140,7 @@ function AppContent() {
           onReturnToLobby={returnStageToLobby}
           resetError={stageResetError}
         />
+        <LatestWarningNotice fading={isFading} onDismiss={dismissWarning} screen warning={activeWarning} />
       </div>
     )
   }
@@ -2977,6 +3149,7 @@ function AppContent() {
     <div className={gameState.emergency?.active ? 'emergency-flash min-h-screen' : 'min-h-screen'}>
       <Header role={activeRole === 'gate' ? 'player' : activeRole} />
       <LanguageToggle />
+      {activeRole === 'player' && <LatestWarningNotice fading={isFading} onDismiss={dismissWarning} warning={activeWarning} />}
       <FirebaseNotice connectionError={connectionError} />
       <OppositionBanner event={gameState.oppositionEvent} />
       {activeRole === 'gate' && <HostStageGate requestedRole={requestedRole} onVerified={setVerifiedRole} />}
