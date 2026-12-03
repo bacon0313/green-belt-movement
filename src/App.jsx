@@ -87,8 +87,9 @@ const DEFAULT_EMERGENCY_EVENT = {
 const DEFAULT_SESSION_TIMER = {
   elapsedSeconds: 0,
   startedAt: 0,
-  targetSeconds: 600,
+  targetSeconds: 120,
   manuallyPaused: false,
+  configVersion: 1,
 }
 const DEFAULT_GOALS = { trees: 1500, petitions: 12000 }
 const MIN_ACTION_COOLDOWN_MS = 2000
@@ -113,11 +114,15 @@ function mergeEmergencyEvent(value) {
 }
 
 function mergeSessionTimer(value) {
+  const isCurrentConfig = Number(value?.configVersion) >= DEFAULT_SESSION_TIMER.configVersion
   return {
     elapsedSeconds: Math.max(0, Number(value?.elapsedSeconds) || 0),
     startedAt: Math.max(0, Number(value?.startedAt) || 0),
-    targetSeconds: Math.max(60, Number(value?.targetSeconds) || DEFAULT_SESSION_TIMER.targetSeconds),
+    targetSeconds: isCurrentConfig
+      ? Math.max(60, Number(value?.targetSeconds) || DEFAULT_SESSION_TIMER.targetSeconds)
+      : DEFAULT_SESSION_TIMER.targetSeconds,
     manuallyPaused: Boolean(value?.manuallyPaused),
+    configVersion: DEFAULT_SESSION_TIMER.configVersion,
   }
 }
 
@@ -151,6 +156,42 @@ function useSessionTimer(timer) {
     startedAt: sessionTimer.startedAt,
     manuallyPaused: sessionTimer.manuallyPaused,
   }
+}
+
+function useSessionTimerAutoPause(gameState) {
+  const sessionTimer = mergeSessionTimer(gameState.sessionTimer)
+
+  useEffect(() => {
+    if (!database || gameState.phase !== 'PHASE_1' || !sessionTimer.startedAt) return undefined
+
+    const expectedStartedAt = sessionTimer.startedAt
+    const elapsedMilliseconds = sessionTimer.elapsedSeconds * 1000
+      + Date.now() - sessionTimer.startedAt
+    const remainingMilliseconds = Math.max(0, sessionTimer.targetSeconds * 1000 - elapsedMilliseconds)
+    const timeout = window.setTimeout(() => {
+      runTransaction(ref(database, 'gameState'), (current) => {
+        if (current?.phase !== 'PHASE_1') return undefined
+        const timer = mergeSessionTimer(current.sessionTimer)
+        if (timer.startedAt !== expectedStartedAt || getElapsedSessionSeconds(timer) < timer.targetSeconds) return undefined
+        return {
+          ...current,
+          sessionTimer: {
+            ...timer,
+            elapsedSeconds: 0,
+            startedAt: 0,
+            manuallyPaused: true,
+          },
+        }
+      }).catch((error) => console.error('Unable to stop the session timer at its target:', error))
+    }, remainingMilliseconds + 100)
+
+    return () => window.clearTimeout(timeout)
+  }, [
+    gameState.phase,
+    sessionTimer.elapsedSeconds,
+    sessionTimer.startedAt,
+    sessionTimer.targetSeconds,
+  ])
 }
 
 function vibrateDevice() {
@@ -2899,6 +2940,7 @@ function AppContent() {
   const { gameState, connectionError } = useGameState()
   useEmergencyResolution(gameState.emergency)
   usePhase1AutoFinish(gameState)
+  useSessionTimerAutoPause(gameState)
   useSeedBank(gameState.upgrades)
 
   async function returnStageToLobby() {
