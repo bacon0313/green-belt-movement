@@ -95,6 +95,11 @@ const DEFAULT_SESSION_TIMER = {
 const DEFAULT_GOALS = { trees: 7000, petitions: 80000 }
 const PREVIOUS_DEFAULT_GOALS = { trees: 1500, petitions: 12000 }
 const MIN_ACTION_COOLDOWN_MS = 2000
+const SOLIDARITY_COOLDOWNS_MS = {
+  WAVE_1: 7000,
+  WAVE_2: 5500,
+  WAVE_3: 3500,
+}
 
 function mergeRoleLevels(value) {
   return { ...DEFAULT_ROLE_LEVELS, ...(value || {}) }
@@ -203,6 +208,10 @@ function vibrateDevice() {
 function getActionCooldownMs(baseCooldownMs, boostActive = false) {
   const scaledCooldown = boostActive ? Math.round(baseCooldownMs * 0.7) : baseCooldownMs
   return Math.max(MIN_ACTION_COOLDOWN_MS, scaledCooldown)
+}
+
+function getSolidarityCooldownMs(substage, boostActive = false) {
+  return getActionCooldownMs(SOLIDARITY_COOLDOWNS_MS[substage] || SOLIDARITY_COOLDOWNS_MS.WAVE_1, boostActive)
 }
 
 function mergeGoals(value) {
@@ -1361,6 +1370,9 @@ function PlayerView({ gameState }) {
   const observerActionCooldownMs = getActionCooldownMs(8000, boostActive)
   const demandCooldownSeconds = useCountdownUntil(Number(player?.lastDemandAt || 0) + observerActionCooldownMs)
   const concernCooldownSeconds = useCountdownUntil(Number(player?.lastConcernAt || 0) + observerActionCooldownMs)
+  const solidarityCooldownMs = getSolidarityCooldownMs(phase1State.substage, boostActive)
+  const solidarityCooldownDurationMs = Number(player?.lastSolidarityCooldownMs || 0) || solidarityCooldownMs
+  const solidarityCooldownSeconds = useCountdownUntil(Number(player?.lastSolidarityAt || 0) + solidarityCooldownDurationMs)
   const absorptionProgress = plantingStep === 3 && absorptionStartedAt
     ? Math.min(100, ((plantingNow - absorptionStartedAt) / absorptionDuration) * 100)
     : 0
@@ -1385,6 +1397,9 @@ function PlayerView({ gameState }) {
     player?.convinced || player?.joinActionUnlocked || autoUnlockedObserverIds.has(playerId),
   )
   const actionRoleIds = ['Tree Planter', 'Community Organizer', 'Publicity Campaigner']
+  const allActionRolesFull = actionRoleIds.every(
+    (role) => Number(roleCounts[role] || 0) >= getWaveRoleLimit(phase1State.substage),
+  )
   const actionRoleCapacity = actionRoleIds.reduce((total, role) => total + Number(phase1State.roleLimits?.[role] ?? 0), 0)
   const actionRoleCount = actionRoleIds.reduce((total, role) => total + Number(roleCounts[role] || 0), 0)
   const eligibleObservers = Object.entries(gameState.players || {}).filter(([, entry]) => entry.role === 'Observer' && !entry.convinced)
@@ -1693,14 +1708,49 @@ function PlayerView({ gameState }) {
 
   async function performObserverAction(actionType) {
     if (!database || !playerId || currentRole !== 'Observer') return
-    const cooldownField = actionType === 'demand' ? 'lastDemandAt' : 'lastConcernAt'
-    const cooldownSeconds = actionType === 'demand' ? demandCooldownSeconds : concernCooldownSeconds
+    const isSolidarity = actionType === 'solidarity'
+    const cooldownField = actionType === 'demand' ? 'lastDemandAt' : actionType === 'concern' ? 'lastConcernAt' : 'lastSolidarityAt'
+    const cooldownSeconds = actionType === 'demand'
+      ? demandCooldownSeconds
+      : actionType === 'concern' ? concernCooldownSeconds : solidarityCooldownSeconds
     if (cooldownSeconds > 0) return
     vibrateDevice()
     try {
       const result = await runTransaction(ref(database, 'gameState'), (current) => {
         const currentPlayer = current?.players?.[playerId]
         if (current?.phase !== 'PHASE_1' || !currentPlayer || currentPlayer.role !== 'Observer') return undefined
+        if (isSolidarity) {
+          const now = Date.now()
+          const currentBoostActive = Number(current.phase1?.boostExpiresAt || 0) > now
+            && current.rally?.startedBy !== playerId
+          const cooldownMs = getSolidarityCooldownMs(current.phase1?.substage, currentBoostActive)
+          const previousCooldownMs = Number(currentPlayer.lastSolidarityCooldownMs || 0) || cooldownMs
+          if (Number(currentPlayer.awakeningProgress || 0) < 70
+            || now - Number(currentPlayer.lastSolidarityAt || 0) < previousCooldownMs) return undefined
+          return {
+            ...current,
+            petitions: Number(current.petitions || 0) + 5,
+            organizationAP: adjustRoleAP(current.organizationAP, 'Observer', 1),
+            players: {
+              ...current.players,
+              [playerId]: {
+                ...currentPlayer,
+                ...addContribution(currentPlayer, 1, { signatures: 5, communityActions: 1 }),
+                actionCount: Number(currentPlayer.actionCount || 0) + 1,
+                lastSolidarityAt: now,
+                lastSolidarityCooldownMs: cooldownMs,
+              },
+            },
+            activityFeed: {
+              ...(current.activityFeed || {}),
+              [push(ref(database, 'gameState/activityFeed')).key]: {
+                type: 'solidarity',
+                playerName: currentPlayer.nickname,
+                createdAt: now,
+              },
+            },
+          }
+        }
         const cooldownMs = getActionCooldownMs(
           8000,
           Number(current?.phase1?.boostExpiresAt || 0) > Date.now()
@@ -1737,7 +1787,9 @@ function PlayerView({ gameState }) {
         }
       })
       if (!result.committed) return
-      showFloatingEffect(actionType === 'demand' ? '+5% · +2 Group AP' : '+3% · +1 Group AP')
+      showFloatingEffect(isSolidarity
+        ? '+5 signatures · +1 Group AP · +1 pt'
+        : actionType === 'demand' ? '+5% · +2 Group AP' : '+3% · +1 Group AP')
     } catch (actionError) {
       setError(`${t('phase1.observerActionFailed')}: ${actionError.message}`)
     }
@@ -2313,6 +2365,11 @@ function PlayerView({ gameState }) {
         {currentRole === 'Observer' && phase1State.allowRoleSwitch !== false && <button className="mt-5 text-sm font-bold text-leaf underline" onClick={() => setSelectedRole('choose')}>{t('player.changeRole')}</button>}
         {selectedRole && (
           <div className="mt-5 grid gap-2">
+            {currentRole === 'Observer'
+              && phase1State.substage === 'WAVE_2'
+              && Number(player.awakeningProgress || 0) >= 70
+              && allActionRolesFull
+              && <p className="rounded-2xl border border-leaf/30 bg-moss px-4 py-4 text-sm font-bold text-forest">{t('phase1.awakenedWaitlistNotice')}</p>}
             {ROLES.filter((role) => role.id !== currentRole).map((role) => {
               const limit = role.id === 'Observer' || canExceedWaveOneRoleLimit(phase1State, player)
                 ? null
@@ -2340,6 +2397,7 @@ function PlayerView({ gameState }) {
     <button aria-pressed={selectedObserverId === observerId} className={`flex w-full items-center justify-between rounded-xl border px-3 py-3 text-left ${selectedObserverId === observerId ? 'border-leaf bg-moss' : 'border-forest/10 bg-cream'}`} key={observerId} onClick={() => { setSelectedObserverId(observerId); setPitchFeedback('') }} type="button">
       <span>
         <span className="block font-black">{observer.nickname}</span>
+        {Number(observer.awakeningProgress || 0) >= 70 && <span className="mt-1 inline-block rounded-full bg-amber-100 px-2 py-0.5 text-xs font-black text-amber-800">{t('phase1.awakenedTag')}</span>}
         <span className={`mt-1 inline-block rounded-full px-2 py-1 text-xs text-forest/70 ${needJustChanged ? 'need-refresh' : ''}`}>{observer.needType === 'WATER' ? t('phase1.needWater') : observer.needType === 'FIREWOOD' ? t('phase1.needFirewood') : t('phase1.needPark')}</span>
         {needJustChanged && <span className="need-refresh-hint block text-xs font-bold">{t('phase1.needChangedHint')}</span>}
       </span>
@@ -2427,7 +2485,46 @@ function PlayerView({ gameState }) {
           </div>
         </section>
       )}
-      {currentRole === 'Observer' && <section className="card"><p className="mb-3 text-right text-sm font-black text-forest">{t('phase1.groupActionPoints', { points: currentGroupAP })}</p><div className="text-center"><Users className="mx-auto text-leaf" /><p className="mt-3 text-sm text-forest/70">{t('player.phaseOneWaiting')}</p></div><div className="mt-5"><div className="flex justify-between text-sm font-bold"><span>{t('phase1.awakeningProgress')}</span><span>{Number(player.awakeningProgress || 0)}%</span></div><div className="mt-2 h-4 overflow-hidden rounded-full bg-forest/10"><div className="h-full rounded-full bg-leaf transition-all duration-300 ease-out" style={{ width: `${Math.min(100, Number(player.awakeningProgress || 0))}%` }} /></div>{Number(player.awakeningProgress || 0) >= 70 && !player.convinced && <p className="mt-3 text-center text-sm font-black text-leaf">{t('phase1.readyForPersuasion')}</p>}</div><div className="mt-5 grid gap-3 md:grid-cols-2"><button className="min-h-[3.25rem] rounded-2xl bg-clay px-4 py-3 font-black text-white disabled:cursor-not-allowed disabled:opacity-40" disabled={demandCooldownSeconds > 0} onClick={() => performObserverAction('demand')}>{demandCooldownSeconds > 0 ? t('phase1.demandCooldown', { seconds: demandCooldownSeconds }) : t('phase1.shoutNeeds')}</button><button className="min-h-[3.25rem] rounded-2xl border border-forest/15 bg-cream px-4 py-3 font-black text-forest disabled:cursor-not-allowed disabled:opacity-40" disabled={concernCooldownSeconds > 0} onClick={() => performObserverAction('concern')}>{concernCooldownSeconds > 0 ? t('phase1.concernCooldown', { seconds: concernCooldownSeconds }) : t('phase1.raiseConcern')}</button></div></section>}
+      {currentRole === 'Observer' && (
+        <section className="card">
+          <p className="mb-3 text-right text-sm font-black text-forest">{t('phase1.groupActionPoints', { points: currentGroupAP })}</p>
+          <div className="text-center">
+            <Users className="mx-auto text-leaf" />
+            <p className="mt-3 text-sm text-forest/70">{t('player.phaseOneWaiting')}</p>
+          </div>
+          <div className="mt-5">
+            <div className="flex justify-between text-sm font-bold">
+              <span>{t('phase1.awakeningProgress')}</span>
+              <span>{Number(player.awakeningProgress || 0)}%</span>
+            </div>
+            <div className="mt-2 h-4 overflow-hidden rounded-full bg-forest/10">
+              <div className="h-full rounded-full bg-leaf transition-all duration-300 ease-out" style={{ width: `${Math.min(100, Number(player.awakeningProgress || 0))}%` }} />
+            </div>
+            {Number(player.awakeningProgress || 0) >= 70 && !player.convinced && <p className="mt-3 text-center text-sm font-black text-leaf">{t('phase1.readyForPersuasion')}</p>}
+          </div>
+          {Number(player.awakeningProgress || 0) >= 70 ? (
+            <button
+              className="mt-5 min-h-[3.5rem] w-full rounded-2xl bg-gradient-to-r from-leaf to-forest px-4 py-3 font-black text-white shadow-md disabled:cursor-not-allowed disabled:opacity-50"
+              disabled={solidarityCooldownSeconds > 0}
+              onClick={() => performObserverAction('solidarity')}
+              type="button"
+            >
+              {solidarityCooldownSeconds > 0
+                ? t('phase1.solidarityCooldown', { seconds: solidarityCooldownSeconds })
+                : t('phase1.solidarityBoost')}
+            </button>
+          ) : (
+            <div className="mt-5 grid gap-3 md:grid-cols-2">
+              <button className="min-h-[3.25rem] rounded-2xl bg-clay px-4 py-3 font-black text-white disabled:cursor-not-allowed disabled:opacity-40" disabled={demandCooldownSeconds > 0} onClick={() => performObserverAction('demand')}>
+                {demandCooldownSeconds > 0 ? t('phase1.demandCooldown', { seconds: demandCooldownSeconds }) : t('phase1.shoutNeeds')}
+              </button>
+              <button className="min-h-[3.25rem] rounded-2xl border border-forest/15 bg-cream px-4 py-3 font-black text-forest disabled:cursor-not-allowed disabled:opacity-40" disabled={concernCooldownSeconds > 0} onClick={() => performObserverAction('concern')}>
+                {concernCooldownSeconds > 0 ? t('phase1.concernCooldown', { seconds: concernCooldownSeconds }) : t('phase1.raiseConcern')}
+              </button>
+            </div>
+          )}
+        </section>
+      )}
       {error && <p className="text-sm font-bold text-clay">{error}</p>}
     </main>
   )
@@ -2564,7 +2661,7 @@ function ScreenView({ gameState, onReturnToLobby, isResetting, resetError }) {
         </div>
         <div className="min-h-0 overflow-hidden rounded-2xl bg-white/85 p-3">
           <p className="text-xs lg:text-sm font-black uppercase tracking-widest text-clay">{t('screen.activityWall')}</p>
-          <div className="mt-2 space-y-1">{Object.values(gameState.activityFeed || {}).sort((a, b) => Number(b.createdAt || 0) - Number(a.createdAt || 0)).slice(0, 3).map((activity, index) => <p className={`truncate rounded-lg px-2 py-1 text-xs lg:text-sm font-bold ${activity.type === 'demand' && Number(activity.highlightedUntil || 0) > Date.now() ? 'animate-pulse bg-clay text-white' : 'bg-cream'}`} key={`${activity.createdAt}-${index}`}>{activity.type === 'history' ? t('phase1.historyAcedMessage', { name: activity.playerName }) : activity.type === 'demand' ? t('phase1.observerDemandMessage', { name: activity.playerName }) : activity.type === 'concern' ? t('phase1.observerConcernMessage', { name: activity.playerName }) : activity.type === 'nurture' ? t('phase1.nurturedMessage', { name: activity.playerName }) : activity.type === 'massPetition' ? t('phase1.massPetitionActivity', { name: activity.playerName }) : t('phase1.solutionMessage', { name: activity.playerName })}</p>)}</div>
+          <div className="mt-2 space-y-1">{Object.values(gameState.activityFeed || {}).sort((a, b) => Number(b.createdAt || 0) - Number(a.createdAt || 0)).slice(0, 3).map((activity, index) => <p className={`truncate rounded-lg px-2 py-1 text-xs lg:text-sm font-bold ${activity.type === 'demand' && Number(activity.highlightedUntil || 0) > Date.now() ? 'animate-pulse bg-clay text-white' : 'bg-cream'}`} key={`${activity.createdAt}-${index}`}>{activity.type === 'history' ? t('phase1.historyAcedMessage', { name: activity.playerName }) : activity.type === 'demand' ? t('phase1.observerDemandMessage', { name: activity.playerName }) : activity.type === 'concern' ? t('phase1.observerConcernMessage', { name: activity.playerName }) : activity.type === 'solidarity' ? t('phase1.solidarityActivity', { name: activity.playerName }) : activity.type === 'nurture' ? t('phase1.nurturedMessage', { name: activity.playerName }) : activity.type === 'massPetition' ? t('phase1.massPetitionActivity', { name: activity.playerName }) : t('phase1.solutionMessage', { name: activity.playerName })}</p>)}</div>
         </div>
       </section>
     </main>
@@ -2799,7 +2896,7 @@ function AdminView({ gameState }) {
           emergency: { ...DEFAULT_EMERGENCY_EVENT },
           players: Object.fromEntries(Object.entries(current.players || {}).map(([playerId, player]) => [
             playerId,
-            { ...player, role: null, situation: null, convinced: false, solutionReceived: false, awakeningProgress: 0, communityPoints: 0, actionCount: 0, score: 0, contributionPoints: 0, contributions: {}, lastDemandAt: null, lastConcernAt: null, lastPitchAt: null, lastSolutionSentAt: null, lastNurtureAt: null, lastRallyAt: null },
+            { ...player, role: null, situation: null, convinced: false, solutionReceived: false, awakeningProgress: 0, communityPoints: 0, actionCount: 0, score: 0, contributionPoints: 0, contributions: {}, lastDemandAt: null, lastConcernAt: null, lastSolidarityAt: null, lastSolidarityCooldownMs: null, lastPitchAt: null, lastSolutionSentAt: null, lastNurtureAt: null, lastRallyAt: null },
           ])),
           phase1: {
             ...DEFAULT_PHASE1_STATE,
@@ -2979,7 +3076,7 @@ function AdminView({ gameState }) {
           petitions: 0,
           players: Object.fromEntries(Object.entries(current.players || {}).map(([playerId, player]) => [
             playerId,
-            { ...player, role: null, situation: null, convinced: false, joinActionUnlocked: false, solutionReceived: false, awakeningProgress: 0, communityPoints: 0, actionCount: 0, score: 0, contributionPoints: 0, contributions: {}, lastDemandAt: null, lastConcernAt: null, lastPitchAt: null, lastSolutionSentAt: null, lastNurtureAt: null, lastRallyAt: null },
+            { ...player, role: null, situation: null, convinced: false, joinActionUnlocked: false, solutionReceived: false, awakeningProgress: 0, communityPoints: 0, actionCount: 0, score: 0, contributionPoints: 0, contributions: {}, lastDemandAt: null, lastConcernAt: null, lastSolidarityAt: null, lastSolidarityCooldownMs: null, lastPitchAt: null, lastSolutionSentAt: null, lastNurtureAt: null, lastRallyAt: null },
           ])),
           rally: { active: false, endsAt: 0 },
           oppositionEvent: null,
