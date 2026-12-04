@@ -76,6 +76,23 @@ const DEFAULT_UPGRADES = {
   organizerPact: { level: 0, progress: 0 },
   organizerSeedBank: { level: 0, progress: 0 },
 }
+const SCREEN_UPGRADE_COLUMNS = [
+  {
+    labelKey: 'phase1.planters',
+    color: 'bg-leaf',
+    skills: ['planterTools', 'planterIrrigation', 'planterFertilization'],
+  },
+  {
+    labelKey: 'phase1.organizers',
+    color: 'bg-sky-500',
+    skills: ['organizerGreenhouse', 'organizerPact', 'organizerSeedBank'],
+  },
+  {
+    labelKey: 'phase1.campaigners',
+    color: 'bg-amber-500',
+    skills: ['campaignerMegaphone', 'campaignerNetwork', 'campaignerMedia'],
+  },
+]
 
 const DEFAULT_EMERGENCY_EVENT = {
   active: false,
@@ -899,12 +916,12 @@ function LatestWarningNotice({ warning, fading, onDismiss, screen = false }) {
   )
 }
 
-function LanguageToggle() {
+function LanguageToggle({ inline = false }) {
   const { language, toggleLanguage } = useLanguage()
   return (
     <button
       aria-label="Toggle language"
-      className="fixed bottom-5 right-5 z-20 rounded-full border border-forest/10 bg-white px-4 py-2 text-xs font-black text-forest shadow-lg transition hover:bg-moss"
+      className={`${inline ? '' : 'fixed bottom-5 right-5 z-20'} rounded-full border border-forest/10 bg-white px-4 py-2 text-xs font-black text-forest shadow-lg transition hover:bg-moss`}
       onClick={toggleLanguage}
       type="button"
     >
@@ -925,6 +942,136 @@ function ProgressBar({ label, value, target, color = 'bg-leaf' }) {
       </div>
     </div>
   )
+}
+
+function EcoRestorationCanvas({ treeProgress, petitionProgress }) {
+  const isDry = treeProgress <= 30
+  const isGrowing = treeProgress > 30 && treeProgress <= 70
+  const groveCount = isDry
+    ? 0
+    : isGrowing
+      ? Math.max(1, Math.round(((treeProgress - 30) / 40) * 18))
+      : Math.round(18 + ((treeProgress - 70) / 30) * 24)
+  const seedlingCount = isGrowing ? Math.max(2, Math.round((treeProgress / 70) * 14)) : 0
+  const groveTrees = Array.from({ length: groveCount }, (_, index) => {
+    const spread = Math.ceil(index / 2) * (1060 / 42)
+    const x = 600 + (index === 0 ? 0 : index % 2 === 1 ? -spread : spread)
+    const y = 344 + Math.sin((x / 1200) * Math.PI * 2) * 18
+    const scale = isGrowing ? 0.6 : 0.78 + (index % 4) * 0.08
+    return { x, y, scale, index }
+  })
+  const riverOpacity = Math.min(0.9, petitionProgress / 100)
+
+  return (
+    <svg aria-hidden="true" className="absolute inset-0 h-full w-full" preserveAspectRatio="xMidYMid slice" viewBox="0 0 1200 480">
+      <defs>
+        <linearGradient id="eco-sky-dry" x1="0" x2="0" y1="0" y2="1">
+          <stop offset="0%" stopColor="#f8d889" />
+          <stop offset="100%" stopColor="#fff5d8" />
+        </linearGradient>
+        <linearGradient id="eco-sky-growing" x1="0" x2="0" y1="0" y2="1">
+          <stop offset="0%" stopColor="#9dd8ed" />
+          <stop offset="100%" stopColor="#e9f8ff" />
+        </linearGradient>
+        <linearGradient id="eco-sky-forest" x1="0" x2="0" y1="0" y2="1">
+          <stop offset="0%" stopColor="#71c2e7" />
+          <stop offset="100%" stopColor="#e8f8ff" />
+        </linearGradient>
+        <linearGradient id="eco-dune" x1="0" x2="0" y1="0" y2="1">
+          <stop offset="0%" stopColor="#d7b574" />
+          <stop offset="100%" stopColor="#a97a46" />
+        </linearGradient>
+        <linearGradient id="eco-meadow" x1="0" x2="0" y1="0" y2="1">
+          <stop offset="0%" stopColor="#94c878" />
+          <stop offset="100%" stopColor="#4c965c" />
+        </linearGradient>
+        <linearGradient id="eco-river" x1="0" x2="1" y1="0" y2="1">
+          <stop offset="0%" stopColor="#6dd3e4" />
+          <stop offset="100%" stopColor="#2389b4" />
+        </linearGradient>
+      </defs>
+      <rect height="480" width="1200" fill={`url(#${isDry ? 'eco-sky-dry' : isGrowing ? 'eco-sky-growing' : 'eco-sky-forest'})`} />
+      {isDry ? (
+        <circle cx="970" cy="95" fill="#fff5bd" opacity=".9" r="52" />
+      ) : (
+        <g fill="#fff" opacity=".85">
+          <circle cx="260" cy="98" r="24" /><circle cx="290" cy="88" r="34" /><circle cx="324" cy="102" r="22" />
+          <circle cx="870" cy="80" r="19" /><circle cx="896" cy="71" r="29" /><circle cx="927" cy="84" r="18" />
+        </g>
+      )}
+      <path d="M0 292 Q180 218 360 282 T720 274 T1200 286 V480 H0Z" fill={isDry ? '#ead19b' : '#b4d99a'} />
+      <path d="M0 326 Q205 246 425 314 T820 305 T1200 318 V480 H0Z" fill={isDry ? '#d5b77d' : '#78b873'} />
+      <g opacity={isDry ? 0 : riverOpacity}>
+        <path d="M680 482 C630 433 724 400 672 365 C622 331 673 299 745 266" fill="none" stroke="#1b779e" strokeLinecap="round" strokeWidth={isGrowing ? 25 : 43} />
+        <path d="M680 482 C630 433 724 400 672 365 C622 331 673 299 745 266" fill="none" stroke="url(#eco-river)" strokeLinecap="round" strokeWidth={isGrowing ? 15 : 29} />
+      </g>
+      {isDry ? (
+        <g fill="none" stroke="#527344" strokeLinecap="round" strokeLinejoin="round" strokeWidth="10">
+          <path d="M170 346 V289 M170 316 Q140 316 140 293 M170 325 Q198 325 198 300" />
+          <path d="M770 348 V278 M770 311 Q740 311 740 288 M770 322 Q802 322 802 293" />
+        </g>
+      ) : (
+        groveTrees.map(({ x, y, scale, index }) => (
+          <g key={`grove-${index}`} transform={`translate(${x} ${y}) scale(${scale})`}>
+            <path d="M0 0 V-37" stroke="#765332" strokeLinecap="round" strokeWidth="7" />
+            <circle cx="0" cy="-47" fill={index % 2 ? '#23754b' : '#2e8b57'} r="20" />
+            <circle cx="-12" cy="-38" fill={index % 2 ? '#318a55' : '#48a367'} r="14" />
+            <circle cx="13" cy="-38" fill={index % 2 ? '#48a367' : '#318a55'} r="14" />
+          </g>
+        ))
+      )}
+      {seedlingCount > 0 && Array.from({ length: seedlingCount }, (_, index) => {
+        const x = 600 + (index - (seedlingCount - 1) / 2) * 60
+        const y = 361 + Math.sin((x / 1200) * Math.PI * 2) * 14
+        return (
+          <g key={`seedling-${index}`} transform={`translate(${x} ${y})`}>
+            <path d="M0 0 V-17" stroke="#477345" strokeWidth="3" />
+            <path d="M0 -12 Q-12 -24 -18 -14 Q-10 -5 0 -12 M0 -10 Q10 -24 18 -15 Q12 -6 0 -10" fill="#83bc65" />
+          </g>
+        )
+      })}
+      <path d="M0 362 Q200 320 410 358 T820 350 T1200 356 V480 H0Z" fill={isDry ? 'url(#eco-dune)' : 'url(#eco-meadow)'} />
+      {isDry && (
+        <g fill="none" stroke="#76543a" strokeLinecap="round" strokeWidth="8">
+          <path d="M490 355 l28 -28 25 14 20 -22 M520 327 l-2 -23 M542 341 l17 11" />
+          <path d="M860 360 l24 -23 20 12 23 -28 M884 337 l-7 -20 M904 349 l16 11" />
+        </g>
+      )}
+      {!isDry && (
+        <g opacity={riverOpacity} fill="none" stroke="#d8fbff" strokeLinecap="round" strokeWidth="3">
+          <path d="M644 425 Q673 414 701 421" /><path d="M674 388 Q697 380 721 386" />
+        </g>
+      )}
+    </svg>
+  )
+}
+
+function getScreenActivityMessage(activity, t) {
+  const name = activity.playerName || t('common.player')
+  switch (activity.type) {
+    case 'harvest':
+      return { icon: '🌱', message: t('screen.harvestActivity', { name, trees: activity.trees || 0 }) }
+    case 'solution':
+      return { icon: '📢', message: t('screen.solutionActivity', { name, target: activity.targetName || t('screen.anObserver') }) }
+    case 'truth':
+      return { icon: '🚜', message: t('screen.truthActivity', { name }) }
+    case 'rally':
+      return { icon: '🤝', message: t('screen.rallyActivity', { name }) }
+    case 'massPetition':
+      return { icon: '✍️', message: t('phase1.massPetitionActivity', { name }) }
+    case 'solidarity':
+      return { icon: '📣', message: t('phase1.solidarityActivity', { name }) }
+    case 'demand':
+      return { icon: '📢', message: t('phase1.observerDemandMessage', { name }) }
+    case 'concern':
+      return { icon: '🤔', message: t('phase1.observerConcernMessage', { name }) }
+    case 'nurture':
+      return { icon: '🌿', message: t('phase1.nurturedMessage', { name }) }
+    case 'history':
+      return { icon: '📚', message: t('phase1.historyAcedMessage', { name }) }
+    default:
+      return { icon: '🌿', message: t('screen.playerAction', { name }) }
+  }
 }
 
 function getRoundNumber(phase) {
@@ -1685,6 +1832,15 @@ function PlayerView({ gameState }) {
               actionCount: Number(currentPlayer.actionCount || 0) + 1,
             },
           },
+          activityFeed: {
+            ...(current.activityFeed || {}),
+            [push(ref(database, 'gameState/activityFeed')).key]: {
+              type: 'harvest',
+              playerName: currentPlayer.nickname,
+              trees: upgradedYield,
+              createdAt: Date.now(),
+            },
+          },
         }
       })
       if (!result.committed) return
@@ -1962,6 +2118,14 @@ function PlayerView({ gameState }) {
               actionCount: Number(campaigner.actionCount || 0) + 1,
             },
           },
+          activityFeed: {
+            ...(current.activityFeed || {}),
+            [push(ref(database, 'gameState/activityFeed')).key]: {
+              type: 'truth',
+              playerName: campaigner.nickname,
+              createdAt: Date.now(),
+            },
+          },
         }
       })
       if (!result.committed) return
@@ -2049,6 +2213,14 @@ function PlayerView({ gameState }) {
               lastRallyAt: Date.now(),
             },
           },
+          activityFeed: {
+            ...(current.activityFeed || {}),
+            [push(ref(database, 'gameState/activityFeed')).key]: {
+              type: 'rally',
+              playerName: currentPlayer.nickname,
+              createdAt: Date.now(),
+            },
+          },
         }
       })
       if (!result.committed) return
@@ -2081,18 +2253,18 @@ function PlayerView({ gameState }) {
         const upgrades = mergeUpgrades(current.upgrades)
         const branch = upgrades[branchKey]
         if (Number(branch.level || 0) >= 4) return undefined
-        const progress = Number(branch.progress || 0) + 1
-        const totalPlayers = Object.keys(current.players || {}).length
-        const requiredProgress = Math.max(4, Math.ceil(totalPlayers * 1.2)) * (Number(branch.level || 0) + 1)
-        const reachedLevel = progress >= requiredProgress
+        const supportCount = Number(branch.progress || 0) + 1
+        const levelsGained = Math.floor(supportCount / 4)
+        const level = Math.min(4, Number(branch.level || 0) + levelsGained)
+        const progress = level >= 4 ? 0 : supportCount % 4
         return {
           ...current,
           organizationAP: adjustRoleAP(current.organizationAP, currentRole, -3),
           upgrades: {
             ...upgrades,
             [branchKey]: {
-              level: reachedLevel ? Number(branch.level || 0) + 1 : Number(branch.level || 0),
-              progress: reachedLevel ? 0 : progress,
+              level,
+              progress,
             },
           },
         }
@@ -2561,12 +2733,25 @@ function ScreenView({ gameState, onReturnToLobby, isResetting, resetError }) {
   const players = Object.values(gameState.players || {})
   const mvpPlayers = getRankedPlayers(gameState.players).slice(0, 3)
   const goals = mergeGoals(gameState.goals)
-  const treeProgress = Math.min(100, (Number(gameState.trees || 0) / goals.trees) * 100)
-  const forestTheme = treeProgress < 30
-    ? 'bg-[#d6bc86] text-[#4a3520]'
-    : treeProgress <= 70
-      ? 'bg-[#a7c957] text-[#163b2a]'
-      : 'bg-[#14532d] text-white shadow-[0_0_45px_rgba(74,222,128,0.55)]'
+  const treeCount = Number(gameState.trees || 0)
+  const petitionCount = Number(gameState.petitions || 0)
+  const treeProgress = Math.min(100, Math.max(0, (treeCount / goals.trees) * 100))
+  const petitionProgress = Math.min(100, Math.max(0, (petitionCount / goals.petitions) * 100))
+  const sharedSeedlings = Number(gameState.sharedSeeds ?? gameState.seeds ?? 0)
+  const phase1 = { ...DEFAULT_PHASE1_STATE, ...(gameState.phase1 || {}) }
+  const waveNameKey = phase1.substage === 'WAVE_2' ? 'waveTwo' : phase1.substage === 'WAVE_3' ? 'waveThree' : 'waveOne'
+  const forestStatusKey = treeProgress <= 30 ? 'forestDry' : treeProgress <= 70 ? 'forestGrowing' : 'forestThriving'
+  const roleCounts = players.reduce((counts, player) => {
+    counts[player.role] = (counts[player.role] || 0) + 1
+    return counts
+  }, {})
+  const roleDistribution = [
+    { id: 'Tree Planter', count: roleCounts['Tree Planter'] || 0, limit: getWaveRoleLimit(phase1.substage) },
+    { id: 'Community Organizer', count: roleCounts['Community Organizer'] || 0, limit: getWaveRoleLimit(phase1.substage) },
+    { id: 'Publicity Campaigner', count: roleCounts['Publicity Campaigner'] || 0, limit: getWaveRoleLimit(phase1.substage) },
+    { id: 'Observer', count: roleCounts.Observer || 0, limit: null },
+  ]
+  const upgrades = mergeUpgrades(gameState.upgrades)
   const rallySeconds = useRallyCountdown(gameState.rally)
   const momentumSeconds = useMomentumCountdown(gameState.phase1?.momentumBoost)
   useBulldozerRegression(gameState.phase1?.bulldozer)
@@ -2578,17 +2763,14 @@ function ScreenView({ gameState, onReturnToLobby, isResetting, resetError }) {
   const targetColor = gameState.emergency?.targetColor
   const recentActionCount = Object.values(gameState.activityFeed || {}).filter((activity) => Date.now() - Number(activity.createdAt || 0) <= 5000).length
   const playerJoinUrl = window.location.origin
-  const lobbyTreeCount = treeProgress < 30 ? 3 : treeProgress <= 70 ? 12 : 24
-  const forestStatus = treeProgress < 30
-    ? 'Dry & Deforested Land — Plant Trees to Restore!'
-    : treeProgress <= 70
-      ? 'The Forest Is Growing — Keep the Movement Moving!'
-      : 'Thriving Green Belt — Celebrate the Community Legacy!'
+  const activityItems = Object.values(gameState.activityFeed || {})
+    .sort((a, b) => Number(b.createdAt || 0) - Number(a.createdAt || 0))
+    .slice(0, 5)
   if (gameState.phase === 'LOBBY') {
     return (
-      <main className="h-screen w-screen overflow-hidden flex flex-col p-4">
-        <section className="grid min-h-0 flex-1 grid-cols-[minmax(260px,0.8fr)_minmax(420px,1.2fr)] gap-6 rounded-3xl bg-[#dbe9ca] p-6">
-          <div className="flex flex-col items-center justify-center rounded-3xl bg-white/80 p-6 text-center">
+      <main className="flex h-screen w-screen overflow-hidden bg-[#F6F8F7] p-4">
+        <section className="grid min-h-0 flex-1 grid-cols-[minmax(260px,0.8fr)_minmax(420px,1.2fr)] gap-5">
+          <div className="flex flex-col items-center justify-center rounded-3xl border border-forest/10 bg-white p-6 text-center shadow-sm">
             <p className="text-sm font-black uppercase tracking-[0.3em] text-leaf">LOBBY</p>
             <h2 className="mt-2 text-3xl font-black lg:text-5xl">{t('screen.joinGame')}</h2>
             <div className="mt-5 rounded-3xl bg-white p-4 shadow-xl">
@@ -2596,7 +2778,7 @@ function ScreenView({ gameState, onReturnToLobby, isResetting, resetError }) {
             </div>
             <p className="mt-4 max-w-md break-all text-sm font-bold text-forest/70">{playerJoinUrl}</p>
           </div>
-          <div className="min-h-0 overflow-hidden rounded-3xl border border-forest/10 bg-white/75 p-6">
+          <div className="min-h-0 overflow-hidden rounded-3xl border border-forest/10 bg-white p-6 shadow-sm">
             <div className="flex items-end justify-between">
               <div><p className="text-sm font-black uppercase tracking-widest text-leaf">{t('screen.connectedPlayersWall')}</p><h3 className="mt-1 text-3xl font-black lg:text-5xl">{players.length}</h3></div>
               <Users className="text-leaf" size={42} />
@@ -2611,81 +2793,172 @@ function ScreenView({ gameState, onReturnToLobby, isResetting, resetError }) {
     )
   }
   return (
-    <main className="relative h-screen w-screen overflow-hidden flex flex-col justify-between p-4">
+    <main className="relative flex h-screen min-h-[650px] w-screen flex-col gap-3 overflow-hidden bg-[#F6F8F7] p-3 text-forest lg:p-4">
       <FinalCountdownBanner endingAt={gameState.endingAt} stage />
-      <section className={`relative grid min-h-0 flex-[0_0_22%] grid-cols-[1fr_320px] gap-4 rounded-3xl p-4 transition-colors duration-700 ${forestTheme}`}>
-        {recentActionCount > 10 && <div className="absolute left-1/2 top-2 z-30 -translate-x-1/2 animate-bounce rounded-full bg-orange-500 px-6 py-2 text-sm lg:text-xl font-black text-white shadow-2xl">🔥 COMMUNITY COMBO!</div>}
-        <div className="flex min-w-0 items-center justify-between gap-3">
-          <div className="min-w-0"><p className="text-sm lg:text-base uppercase tracking-widest opacity-75">{t('screen.currentPhase')}</p><h2 className="truncate text-xl font-black lg:text-4xl">{t(`phases.${gameState.phase}`)} · {t(`phase1.${gameState.phase1?.substage === 'WAVE_1' ? 'waveOne' : gameState.phase1?.substage === 'WAVE_2' ? 'waveTwo' : 'waveThree'}`)}</h2></div>
-          <div className={`shrink-0 rounded-xl bg-white/70 px-3 py-2 text-center font-bold shadow-sm ${timerOverTarget ? 'animate-pulse text-orange-700' : 'text-forest/75'}`}>
-            <p className="text-[10px] uppercase tracking-wider lg:text-xs">{t('screen.sessionTimer')}</p>
-            <p className="text-sm tabular-nums lg:text-xl">⏱ {formatSessionTime(sessionTimer.elapsedSeconds)} / {formatSessionTime(sessionTimer.targetSeconds)}</p>
+      <section className="grid shrink-0 grid-cols-[minmax(0,1.45fr)_minmax(260px,0.65fr)] gap-3">
+        <div className="rounded-3xl border border-forest/10 bg-white p-3 shadow-sm lg:p-4">
+          <div className="flex items-center justify-between gap-4">
+            <div className="min-w-0">
+              <p className="text-xs font-black uppercase tracking-[0.18em] text-forest/55 lg:text-sm">{t('screen.currentPhase')}</p>
+              <h2 className="truncate text-xl font-black text-forest lg:text-3xl">{t(`phases.${gameState.phase}`)} · {t(`phase1.${waveNameKey}`)}</h2>
+            </div>
+              <div className="flex shrink-0 items-center gap-2">
+                <LanguageToggle inline />
+                <div className={`rounded-2xl border px-4 py-2 text-center ${timerOverTarget ? 'animate-pulse border-orange-300 bg-orange-50 text-orange-800' : 'border-forest/10 bg-[#F6F8F7] text-forest'}`}>
+                  <p className="text-[10px] font-black uppercase tracking-wider lg:text-xs">{t('screen.sessionTimer')}</p>
+                  <p className="text-base font-black tabular-nums lg:text-xl">⏱ {formatSessionTime(sessionTimer.elapsedSeconds)} / {formatSessionTime(sessionTimer.targetSeconds)}</p>
+                </div>
+            </div>
           </div>
-          <div className="text-right"><p className="text-2xl lg:text-4xl font-black">{players.length}</p><p className="text-xs lg:text-sm opacity-75">{t('screen.playersJoined')}</p></div>
+          <div className="mt-3 border-t border-forest/10 pt-2">
+            <p className="mb-2 text-[10px] font-black uppercase tracking-[0.16em] text-forest/50 lg:text-xs">{t('screen.roleDistribution')}</p>
+            <div className="grid grid-cols-4 gap-2">
+              {roleDistribution.map((role) => (
+                <div className="min-w-0 rounded-xl bg-[#F6F8F7] px-2 py-1.5 lg:px-3" key={role.id}>
+                  <p className="truncate text-[10px] font-bold text-forest/60 lg:text-xs">{t(`roles.${role.id}.name`)}</p>
+                  <p className="text-sm font-black tabular-nums lg:text-lg">{role.count}{role.limit === null ? '' : ` / ${role.limit}`}</p>
+                </div>
+              ))}
+            </div>
+          </div>
         </div>
-        <aside className="min-h-0 overflow-hidden rounded-2xl bg-black/10 p-3">
-          <p className="text-xs lg:text-sm font-black uppercase tracking-widest">{t('screen.liveMvp')}</p>
-          <div className="mt-2 space-y-2">{mvpPlayers.map((player, index) => <div className="flex items-center justify-between gap-3 rounded-xl bg-white/20 px-3 py-2 text-sm" key={player.id}><p className="flex min-w-0 items-center font-black"><span className="mr-1 shrink-0">{index === 0 ? '🥇' : index === 1 ? '🥈' : '🥉'}</span><span className="truncate max-w-[120px]">{player.nickname}</span></p><p className="shrink-0 font-black">{getContributionScore(player).toLocaleString()}</p></div>)}</div>
+        <aside className="rounded-3xl border border-forest/10 bg-white p-3 shadow-sm lg:p-4">
+          <p className="text-xs font-black uppercase tracking-[0.16em] text-forest/60 lg:text-sm">{t('screen.liveMvp')}</p>
+          <div className="mt-2 space-y-1.5">
+            {mvpPlayers.length > 0 ? mvpPlayers.map((player, index) => (
+              <div className="flex items-center justify-between gap-3 rounded-xl bg-[#F6F8F7] px-3 py-1.5" key={player.id}>
+                <p className="flex min-w-0 items-center text-sm font-black text-forest lg:text-base">
+                  <span className="mr-2 shrink-0">{index === 0 ? '🥇' : index === 1 ? '🥈' : '🥉'}</span>
+                  <span className="truncate">{player.nickname}</span>
+                </p>
+                <p className="shrink-0 text-sm font-black tabular-nums text-forest lg:text-base">{getContributionScore(player).toLocaleString()}</p>
+              </div>
+            )) : <p className="rounded-xl bg-[#F6F8F7] px-3 py-3 text-sm font-bold text-forest/50">{t('results.noWinner')}</p>}
+          </div>
         </aside>
       </section>
 
-      <section className={`relative min-h-0 flex-[1_1_48%] overflow-hidden rounded-3xl ${forestTheme}`}>
+      <section className="relative min-h-0 flex-1 overflow-hidden rounded-[2rem] border border-forest/10 bg-white shadow-lg">
+        <EcoRestorationCanvas treeProgress={treeProgress} petitionProgress={petitionProgress} />
+        <div className="pointer-events-none absolute inset-0 bg-gradient-to-b from-white/10 via-transparent to-forest/10" />
+        <h2 className="absolute left-1/2 top-3 z-10 -translate-x-1/2 rounded-full border border-white/80 bg-white/80 px-5 py-2 text-center text-sm font-black text-forest shadow-sm backdrop-blur-md lg:top-4 lg:text-lg">
+          {t('screen.ecoCanvas')} · {t(`screen.${forestStatusKey}`)}
+        </h2>
+        <aside className="absolute left-3 top-1/2 z-10 flex w-[25%] min-w-[205px] max-w-[330px] -translate-y-1/2 flex-col gap-2 lg:left-5 lg:gap-3">
+          <div className="rounded-2xl border border-white/80 bg-white/85 p-3 shadow-xl backdrop-blur-md lg:rounded-3xl lg:p-5">
+            <p className="text-[10px] font-black uppercase tracking-wider text-forest/55 lg:text-sm">🌳 {t('screen.treesPlanted')}</p>
+            <p className="mt-1 text-2xl font-black tabular-nums text-forest lg:text-4xl">{treeCount.toLocaleString()}</p>
+            <div className="mt-1 flex items-center justify-between gap-2 text-[10px] font-bold text-forest/60 lg:text-xs">
+              <span>/ {goals.trees.toLocaleString()} {t('screen.treesPlanted').toLowerCase()}</span>
+              <span>{Math.round(treeProgress)}%</span>
+            </div>
+            <div className="mt-2 h-2.5 overflow-hidden rounded-full bg-forest/10 lg:h-3">
+              <div className="h-full rounded-full bg-leaf transition-[width] duration-700 ease-out" style={{ width: `${treeProgress}%` }} />
+            </div>
+          </div>
+          <div className="rounded-2xl border border-white/80 bg-white/85 p-3 shadow-xl backdrop-blur-md lg:rounded-3xl lg:p-5">
+            <p className="text-[10px] font-black uppercase tracking-wider text-forest/55 lg:text-sm">🌱 {t('screen.sharedSeedlings')}</p>
+            <p className="mt-1 text-2xl font-black tabular-nums text-forest lg:text-4xl">{sharedSeedlings.toLocaleString()}</p>
+          </div>
+        </aside>
+        <aside className="absolute right-3 top-1/2 z-10 w-[25%] min-w-[205px] max-w-[330px] -translate-y-1/2 lg:right-5">
+          <div className="rounded-2xl border border-white/80 bg-white/85 p-3 shadow-xl backdrop-blur-md lg:rounded-3xl lg:p-5">
+            <p className="text-[10px] font-black uppercase tracking-wider text-forest/55 lg:text-sm">✍️ {t('screen.npcSignatures')}</p>
+            <p className="mt-1 text-2xl font-black tabular-nums text-forest lg:text-4xl">{petitionCount.toLocaleString()}</p>
+            <div className="mt-1 flex items-center justify-between gap-2 text-[10px] font-bold text-forest/60 lg:text-xs">
+              <span>/ {goals.petitions.toLocaleString()} {t('screen.npcSignatures').toLowerCase()}</span>
+              <span>{Math.round(petitionProgress)}%</span>
+            </div>
+            <div className="mt-2 h-2.5 overflow-hidden rounded-full bg-forest/10 lg:h-3">
+              <div className="h-full rounded-full bg-sky-500 transition-[width] duration-700 ease-out" style={{ width: `${petitionProgress}%` }} />
+            </div>
+          </div>
+        </aside>
         {gameState.emergency?.active ? (
-          <div className="absolute inset-0 z-20 flex flex-col items-center justify-center bg-red-950/90 text-center text-white">
+          <div className="absolute inset-0 z-30 flex flex-col items-center justify-center bg-red-950/90 text-center text-white">
             <p className="text-xl lg:text-3xl font-black uppercase tracking-[0.35em]">{t('phase1.emergencyTitle')}</p>
             <p className="mt-2 text-6xl lg:text-8xl font-black">{emergencySeconds}s</p>
             <h2 className="mt-4 text-3xl lg:text-6xl font-black">{t('phase1.pressColor', { color: targetColor })}</h2>
             <div className="mt-6 h-5 w-[70%] overflow-hidden rounded-full bg-white/30"><div className="h-full bg-white transition-all duration-300 ease-out" style={{ width: `${Math.min(100, (gameState.emergency.shieldClicks / 80) * 100)}%` }} /></div>
           </div>
         ) : (
-          <div className="flex h-full flex-col items-center justify-between gap-4 py-6">
-            <div className="flex shrink-0 justify-center gap-4 text-3xl lg:text-5xl"><span>🍃</span><span>✨</span><span>🌿</span><span>✨</span><span>🍃</span></div>
-            <h2 className="z-10 rounded-2xl bg-white/35 px-5 py-3 text-center text-xl font-black shadow-sm backdrop-blur-sm lg:text-3xl">{forestStatus}</h2>
-            <div className="absolute inset-x-0 bottom-0 h-[38%] overflow-hidden">
-              <div className="absolute bottom-0 left-0 right-0 h-full border-t border-forest/10 bg-[linear-gradient(180deg,rgba(236,221,171,0.35),rgba(181,150,96,0.7))]" />
-              <div className="absolute inset-x-0 bottom-2 grid grid-cols-12 items-end gap-1 px-4 text-3xl lg:text-4xl">
-                {Array.from({ length: lobbyTreeCount }).map((_, index) => (
-                  <span
-                    className="origin-bottom animate-[bounce_1.8s_ease-in-out_infinite] text-center"
-                    style={{ animationDelay: `${(index % 12) * 70}ms`, gridColumn: `${(index % 12) + 1}` }}
-                    key={index}
-                  >
-                    {treeProgress < 30 ? (index % 4 === 0 ? '🌾' : index % 4 === 1 ? '🪨' : '🥀') : treeProgress <= 70 ? (index % 3 === 0 ? '🌱' : '🌿') : '🌳'}
-                  </span>
-                ))}
+          <>
+            {recentActionCount > 10 && <div className="absolute left-1/2 top-[46%] z-20 -translate-x-1/2 animate-bounce rounded-full bg-orange-500 px-5 py-2 text-sm font-black text-white shadow-xl lg:text-lg">🔥 COMMUNITY COMBO!</div>}
+            {rallySeconds > 0 && <div className="absolute left-1/2 top-1/2 z-20 -translate-x-1/2 -translate-y-1/2 rounded-3xl bg-forest px-6 py-4 text-center text-white shadow-2xl"><p className="text-2xl font-black lg:text-4xl">{rallySeconds}s</p><p className="text-sm font-bold lg:text-base">{t('screen.communityRally')}</p></div>}
+            {(momentumSeconds > 0 || phase1.bulldozer?.active) && (
+              <div className="absolute bottom-3 left-1/2 z-10 flex max-w-[48%] -translate-x-1/2 flex-wrap justify-center gap-2">
+                {momentumSeconds > 0 && <span className="rounded-full bg-amber-100 px-3 py-1.5 text-xs font-black text-amber-900 shadow">⚡ {t('phase1.momentumBoost', { seconds: momentumSeconds })}</span>}
+                {phase1.bulldozer?.active && <span className="animate-pulse rounded-full bg-red-700 px-3 py-1.5 text-xs font-black text-white shadow">🚜 {t('screen.bulldozerActive')}</span>}
               </div>
-              {treeProgress < 30 && <div className="absolute bottom-3 w-full flex justify-around items-end px-8 text-3xl lg:text-5xl"><span>🌵</span><span>🪨</span><span>🌾</span><span>🥀</span><span>🪨</span><span>🌵</span></div>}
-              {treeProgress > 70 && <div className="absolute inset-x-0 top-2 flex justify-around text-2xl lg:text-4xl"><span>✨</span><span>🍃</span><span>✨</span><span>🌟</span><span>✨</span><span>🍃</span><span>✨</span></div>}
-            </div>
-            {rallySeconds > 0 && <div className="absolute left-1/2 top-1/2 -translate-x-1/2 -translate-y-1/2 rounded-3xl bg-leaf px-8 py-5 text-center text-white shadow-2xl"><p className="text-xl lg:text-3xl font-black">{rallySeconds}s</p><p className="text-xs lg:text-base">{t('screen.communityRally')}</p></div>}
-            {momentumSeconds > 0 && <div className="absolute bottom-4 right-4 rounded-2xl bg-clay px-5 py-3 text-sm lg:text-xl font-black text-white">⚡ {t('phase1.momentumBoost', { seconds: momentumSeconds })}</div>}
-          </div>
+            )}
+          </>
         )}
       </section>
 
-      <section className="grid min-h-0 flex-[0_0_26%] grid-cols-[1fr_1fr_1.2fr] gap-3">
-        <div className="min-h-0 overflow-hidden rounded-2xl bg-white/85 p-3">
-          <p className="text-xs lg:text-sm font-black uppercase tracking-widest text-leaf">{t('screen.roleLevels')}</p>
-          {(() => {
-            const upgrades = mergeUpgrades(gameState.upgrades)
-            return <div className="mt-2 space-y-1 text-xs lg:text-sm font-bold">
-              <p>{t('phase1.planters')}: Tools Lv.{upgrades.planterTools.level} | Drip Lv.{upgrades.planterIrrigation.level} | Fert Lv.{upgrades.planterFertilization.level}</p>
-              <p>{t('phase1.organizers')}: Greenhouse Lv.{upgrades.organizerGreenhouse.level} | Pact Lv.{upgrades.organizerPact.level} | Seed Bank Lv.{upgrades.organizerSeedBank.level}</p>
-              <p>{t('phase1.campaigners')}: Megaphone Lv.{upgrades.campaignerMegaphone.level} | Grassroots Lv.{upgrades.campaignerNetwork.level} | Media Lv.{upgrades.campaignerMedia.level}</p>
-            </div>
-          })()}
-        </div>
-        <div className="min-h-0 overflow-hidden rounded-2xl bg-white/85 p-3">
-          <p className="text-xs lg:text-sm font-black uppercase tracking-widest text-leaf">{t('screen.movementProgress')}</p>
-          <div className="mt-2">
-            <ProgressBar label={t('screen.treesPlanted')} value={gameState.trees} target={goals.trees} />
-            {gameState.phase1?.bulldozer?.active && <p className="mt-2 animate-pulse rounded-lg bg-red-700 px-3 py-2 text-center text-xs font-black text-white lg:text-sm">🚜 {t('screen.bulldozerActive')}</p>}
-            <div className="mt-2"><ProgressBar color="bg-clay" label={t('screen.npcSignatures')} value={gameState.petitions} target={goals.petitions} /></div>
+      <section className="grid min-h-[205px] max-h-[260px] shrink-0 grid-cols-[minmax(0,1.55fr)_minmax(245px,0.82fr)_minmax(300px,1.15fr)] gap-3">
+        <div className="min-h-0 overflow-hidden rounded-3xl border border-forest/10 bg-white p-3 shadow-sm lg:p-4">
+          <div className="flex items-center justify-between gap-2">
+            <p className="text-xs font-black uppercase tracking-[0.15em] text-forest lg:text-sm">{t('screen.roleLevels')}</p>
+            <span className="rounded-full bg-[#F6F8F7] px-2 py-1 text-[9px] font-bold text-forest/55 lg:text-[10px]">{t('phase1.supportCost')}</span>
+          </div>
+          <div className="mt-2 grid grid-cols-3 gap-2">
+            {SCREEN_UPGRADE_COLUMNS.map((column) => (
+              <div className="min-w-0 rounded-2xl bg-[#F6F8F7] p-2 lg:p-2.5" key={column.labelKey}>
+                <p className="truncate border-b border-forest/10 pb-1.5 text-[10px] font-black uppercase tracking-wide text-forest/70 lg:text-xs">{t(column.labelKey)}</p>
+                <div className="mt-2 space-y-2.5">
+                  {column.skills.map((skillKey) => {
+                    const branch = upgrades[skillKey]
+                    const level = Math.min(4, Math.max(0, Math.floor(Number(branch.level || 0))))
+                    const supports = Math.max(0, Math.floor(Number(branch.progress || 0)))
+                    const progress = level >= 4 ? 100 : (supports % 4) * 25
+                    const levelLabel = level >= 4
+                      ? t('screen.skillMaxLevel', { level })
+                      : t('screen.skillLevelProgress', { level, percent: progress })
+                    return (
+                      <div className="min-w-0" key={skillKey}>
+                        <div className="flex items-center justify-between gap-1">
+                          <span className="truncate text-[9px] font-bold text-forest/75 lg:text-[11px]">{t(`screen.skillNames.${skillKey}`)}</span>
+                          <span className="shrink-0 text-[8px] font-black tabular-nums text-forest lg:text-[10px]">{levelLabel}</span>
+                        </div>
+                        <div className="mt-1 h-2.5 overflow-hidden rounded-full bg-forest/10 lg:h-3">
+                          <div className={`h-full rounded-full transition-[width] duration-700 ease-out ${column.color}`} style={{ width: `${progress}%` }} />
+                        </div>
+                      </div>
+                    )
+                  })}
+                </div>
+              </div>
+            ))}
           </div>
         </div>
-        <div className="min-h-0 overflow-hidden rounded-2xl bg-white/85 p-3">
-          <p className="text-xs lg:text-sm font-black uppercase tracking-widest text-clay">{t('screen.activityWall')}</p>
-          <div className="mt-2 space-y-1">{Object.values(gameState.activityFeed || {}).sort((a, b) => Number(b.createdAt || 0) - Number(a.createdAt || 0)).slice(0, 3).map((activity, index) => <p className={`truncate rounded-lg px-2 py-1 text-xs lg:text-sm font-bold ${activity.type === 'demand' && Number(activity.highlightedUntil || 0) > Date.now() ? 'animate-pulse bg-clay text-white' : 'bg-cream'}`} key={`${activity.createdAt}-${index}`}>{activity.type === 'history' ? t('phase1.historyAcedMessage', { name: activity.playerName }) : activity.type === 'demand' ? t('phase1.observerDemandMessage', { name: activity.playerName }) : activity.type === 'concern' ? t('phase1.observerConcernMessage', { name: activity.playerName }) : activity.type === 'solidarity' ? t('phase1.solidarityActivity', { name: activity.playerName }) : activity.type === 'nurture' ? t('phase1.nurturedMessage', { name: activity.playerName }) : activity.type === 'massPetition' ? t('phase1.massPetitionActivity', { name: activity.playerName }) : t('phase1.solutionMessage', { name: activity.playerName })}</p>)}</div>
+        <div className="min-h-0 overflow-hidden rounded-3xl border border-forest/10 bg-white p-3 shadow-sm lg:p-4">
+          <p className="text-xs font-black uppercase tracking-[0.15em] text-forest lg:text-sm">{t('screen.waveStatus')}</p>
+          <h3 className="mt-2 text-lg font-black leading-tight text-forest lg:text-2xl">{t(`phase1.${waveNameKey}`)}</h3>
+          <p className="mt-1 text-[10px] font-medium leading-relaxed text-forest/65 lg:text-xs">{t(`phase1.${phase1.substage === 'WAVE_2' ? 'waveTwoRule' : phase1.substage === 'WAVE_3' ? 'waveThreeRule' : 'waveOneRule'}`)}</p>
+          <div className="mt-3 flex flex-wrap gap-2">
+            {momentumSeconds > 0 && <span className="rounded-full bg-amber-100 px-2.5 py-1 text-[10px] font-black text-amber-900 lg:text-xs">⚡ {t('phase1.momentumBoost', { seconds: momentumSeconds })}</span>}
+            {phase1.bulldozer?.active && <span className="animate-pulse rounded-full bg-red-700 px-2.5 py-1 text-[10px] font-black text-white lg:text-xs">🚜 {t('screen.bulldozerActive')}</span>}
+            {rallySeconds > 0 && <span className="rounded-full bg-leaf/15 px-2.5 py-1 text-[10px] font-black text-forest lg:text-xs">🤝 {t('screen.communityRally')} · {rallySeconds}s</span>}
+            {momentumSeconds === 0 && !phase1.bulldozer?.active && rallySeconds === 0 && <span className="rounded-full bg-[#F6F8F7] px-2.5 py-1 text-[10px] font-bold text-forest/60 lg:text-xs">🌿 {t('screen.movementActive')}</span>}
+          </div>
+        </div>
+        <div className="min-h-0 overflow-hidden rounded-3xl border border-forest/10 bg-white p-3 shadow-sm lg:p-4">
+          <div className="flex items-center justify-between gap-2">
+            <p className="text-xs font-black uppercase tracking-[0.15em] text-forest lg:text-sm">{t('screen.activityWall')}</p>
+            <span className="rounded-full bg-[#F6F8F7] px-2 py-1 text-[9px] font-bold text-forest/55">{activityItems.length}</span>
+          </div>
+          <div aria-live="polite" className="mt-2 space-y-1">
+            {activityItems.length > 0 ? activityItems.map((activity, index) => {
+              const { icon, message } = getScreenActivityMessage(activity, t)
+              const isHighlighted = activity.type === 'demand' && Number(activity.highlightedUntil || 0) > Date.now()
+              return (
+                <p className={`flex items-center gap-2 rounded-xl px-2.5 py-1.5 text-[10px] font-bold lg:text-xs ${isHighlighted ? 'animate-pulse bg-red-700 text-white' : 'bg-[#F6F8F7] text-forest'}`} key={`${activity.createdAt}-${activity.type}-${index}`}>
+                  <span className="shrink-0 text-sm lg:text-base">{icon}</span>
+                  <span className="min-w-0 truncate">{message}</span>
+                </p>
+              )
+            }) : <p className="mt-4 rounded-xl bg-[#F6F8F7] px-3 py-4 text-center text-xs font-bold text-forest/50">{t('screen.noActivity')}</p>}
+          </div>
         </div>
       </section>
     </main>
@@ -3382,7 +3655,10 @@ function AppContent() {
   if (activeRole === 'screen') {
     return (
       <div className={`h-screen w-screen overflow-hidden ${gameState.emergency?.active ? 'emergency-flash' : ''} ${activeWarning ? 'warning-screen-pulse' : ''}`}>
-        <LanguageToggle />
+        {(gameState.phase === 'LOBBY'
+          || gameState.phase === 'FINISHED'
+          || PHASE_2_PHASES.includes(gameState.phase)
+          || gameState.phase === 'FINAL_RESULTS') && <LanguageToggle />}
         <ScreenView
           gameState={gameState}
           isResetting={stageResetting}
