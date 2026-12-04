@@ -1360,6 +1360,9 @@ function PlayerView({ gameState }) {
   const campaignCooldownMs = getActionCooldownMs(waveRules.campaignCooldownMs, boostActive)
   const campaignCooldownUntil = Number(player?.lastSolutionSentAt || 0) + campaignCooldownMs
   const campaignCooldownSeconds = useCountdownUntil(campaignCooldownUntil)
+  const massRallyCooldownSeconds = useCountdownUntil(
+    Number(player?.lastSolutionSentAt || 0) + waveRules.campaignCooldownMs,
+  )
   const pitchCooldownSeconds = useCountdownUntil(Number(player?.lastPitchAt || 0) + MIN_ACTION_COOLDOWN_MS)
   const nurtureCooldownMs = getActionCooldownMs(waveRules.actionCooldownMs, boostActive)
   const nurtureCooldownSeconds = useCountdownUntil(Number(player?.lastNurtureAt || 0) + nurtureCooldownMs)
@@ -1403,7 +1406,6 @@ function PlayerView({ gameState }) {
   const actionRoleCapacity = actionRoleIds.reduce((total, role) => total + Number(phase1State.roleLimits?.[role] ?? 0), 0)
   const actionRoleCount = actionRoleIds.reduce((total, role) => total + Number(roleCounts[role] || 0), 0)
   const eligibleObservers = Object.entries(gameState.players || {}).filter(([, entry]) => entry.role === 'Observer' && !entry.convinced)
-  const remainingObservers = Object.entries(gameState.players || {}).filter(([, entry]) => entry.role === 'Observer')
   const observerCounts = SURVIVAL_SITUATIONS.reduce((counts, item) => ({
     ...counts,
     [item.id]: Object.values(gameState.players || {}).filter((entry) => entry.role === 'Observer' && entry.situation === item.id && !entry.convinced).length,
@@ -1673,7 +1675,7 @@ function PlayerView({ gameState }) {
             ...current.players,
             [playerId]: {
               ...currentPlayer,
-              ...addContribution(currentPlayer, 1, { trees: upgradedYield }),
+              ...addContribution(currentPlayer, 2, { trees: upgradedYield }),
               actionCount: Number(currentPlayer.actionCount || 0) + 1,
             },
           },
@@ -1846,7 +1848,7 @@ function PlayerView({ gameState }) {
             },
             [playerId]: {
               ...campaigner,
-              ...addContribution(campaigner, 1, {
+              ...addContribution(campaigner, 2, {
                 persuasions: 1,
                 signatures: 5,
                 trees: Number(mergeUpgrades(current.upgrades).campaignerNetwork.level || 0) * 5,
@@ -1890,12 +1892,9 @@ function PlayerView({ gameState }) {
         if (current?.phase !== 'PHASE_1' || !campaigner || campaigner.role !== 'Publicity Campaigner') return undefined
         const eligibleObservers = Object.values(current.players || {}).filter((entry) => entry.role === 'Observer' && !entry.convinced)
         const waveRules = getPhase1WaveRules(current.phase1?.substage)
-        const cooldownMs = getActionCooldownMs(
-          waveRules.campaignCooldownMs,
-          Number(current.phase1?.boostExpiresAt || 0) > Date.now() && current.rally?.startedBy !== playerId,
-        )
         const now = Date.now()
-        if (eligibleObservers.length || now - Number(campaigner.lastSolutionSentAt || 0) < cooldownMs
+        if (eligibleObservers.length
+          || now - Number(campaigner.lastSolutionSentAt || 0) < waveRules.campaignCooldownMs
           || now - Number(campaigner.lastPitchAt || 0) < MIN_ACTION_COOLDOWN_MS) return undefined
         return {
           ...current,
@@ -1904,7 +1903,7 @@ function PlayerView({ gameState }) {
             ...current.players,
             [playerId]: {
               ...campaigner,
-              ...addContribution(campaigner, 150, { signatures: 150, massRallies: 1 }),
+              ...addContribution(campaigner, 5, { signatures: 150, massRallies: 1 }),
               actionCount: Number(campaigner.actionCount || 0) + 1,
               lastPitchAt: now,
               lastSolutionSentAt: now,
@@ -1925,7 +1924,7 @@ function PlayerView({ gameState }) {
         return
       }
       setPitchFeedback(t('phase1.massRallySuccess'))
-      showFloatingEffect('+150 signatures · +150 points')
+      showFloatingEffect('+150 signatures · +5 points')
     } catch (rallyError) {
       setPitchFeedback(`${t('phase1.pitchFailed')}: ${rallyError.message}`)
     }
@@ -1934,11 +1933,32 @@ function PlayerView({ gameState }) {
   async function exposeTruth() {
     if (!database || currentRole !== 'Publicity Campaigner') return
     try {
-      await runTransaction(ref(database, 'gameState/phase1/bulldozer'), (current) => {
-        if (!current?.active || current.truthExposes >= 5) return current
-        const truthExposes = Number(current.truthExposes || 0) + 1
-        return { ...current, truthExposes, active: truthExposes < 5 }
+      const result = await runTransaction(ref(database, 'gameState'), (current) => {
+        const campaigner = current?.players?.[playerId]
+        const bulldozer = current?.phase1?.bulldozer
+        if (current?.phase !== 'PHASE_1'
+          || !campaigner
+          || campaigner.role !== 'Publicity Campaigner'
+          || !bulldozer?.active
+          || Number(bulldozer.truthExposes || 0) >= 5) return undefined
+        const truthExposes = Number(bulldozer.truthExposes || 0) + 1
+        return {
+          ...current,
+          phase1: {
+            ...current.phase1,
+            bulldozer: { ...bulldozer, truthExposes, active: truthExposes < 5 },
+          },
+          players: {
+            ...current.players,
+            [playerId]: {
+              ...campaigner,
+              ...addContribution(campaigner, 2, { truthExposes: 1 }),
+              actionCount: Number(campaigner.actionCount || 0) + 1,
+            },
+          },
+        }
       })
+      if (!result.committed) return
       setError('')
     } catch (truthError) {
       setError(`Unable to expose the truth: ${truthError.message}`)
@@ -2412,14 +2432,12 @@ function PlayerView({ gameState }) {
               <button className="rounded-xl border border-leaf/30 bg-moss px-4 py-3 font-bold disabled:opacity-40" disabled={!eligibleObservers.some(([observerId]) => observerId === selectedObserverId) || campaignCooldownSeconds > 0 || pitchCooldownSeconds > 0} onClick={() => pitchObserver('PARK')} type="button">{t('phase1.pitchPark')}</button>
             </div>
           </>
-        ) : remainingObservers.length === 0 ? (
-          <button className="mt-5 w-full rounded-2xl border-2 border-yellow-400 bg-gradient-to-br from-yellow-100 to-amber-300 px-5 py-5 text-left shadow-lg transition hover:scale-[1.01] disabled:cursor-not-allowed disabled:opacity-50" disabled={campaignCooldownSeconds > 0 || pitchCooldownSeconds > 0} onClick={launchMassPetitionRally} type="button">
+        ) : (
+          <button className="mt-5 w-full rounded-2xl border-2 border-yellow-400 bg-gradient-to-br from-yellow-100 to-amber-300 px-5 py-5 text-left shadow-lg transition hover:scale-[1.01] disabled:cursor-not-allowed disabled:opacity-50" disabled={massRallyCooldownSeconds > 0 || pitchCooldownSeconds > 0} onClick={launchMassPetitionRally} type="button">
             <span className="block text-lg font-black text-amber-950">{t('phase1.massPetitionRally')}</span>
             <span className="mt-2 block text-sm font-bold text-amber-900/80">{t('phase1.massRallyDescription')}</span>
-            {(campaignCooldownSeconds > 0 || pitchCooldownSeconds > 0) && <span className="mt-2 block text-sm font-black text-amber-950">{t('phase1.cooldownRemaining', { seconds: Math.max(campaignCooldownSeconds, pitchCooldownSeconds) })}</span>}
+            {(massRallyCooldownSeconds > 0 || pitchCooldownSeconds > 0) && <span className="mt-2 block text-sm font-black text-amber-950">{t('phase1.cooldownRemaining', { seconds: Math.max(massRallyCooldownSeconds, pitchCooldownSeconds) })}</span>}
           </button>
-        ) : (
-          <p className="mt-5 rounded-xl bg-cream px-4 py-4 text-center text-sm font-bold text-forest/70">{t('phase1.observersChoosingRoles')}</p>
         )}
         {pitchFeedback && <p className={`mt-4 border-l-4 py-2 pl-3 text-sm font-black ${pitchFeedback === t('phase1.matchedNeed') || pitchFeedback === t('phase1.massRallySuccess') ? 'border-leaf text-leaf' : 'border-red-500 text-red-600'}`}>{pitchFeedback}</p>}
         {phase1State.bulldozer?.active && <div className="mt-5 rounded-2xl border border-clay/30 bg-orange-50 p-4"><p className="font-black text-clay">{t('phase1.bulldozer')}</p><p className="mt-1 text-sm text-forest/70">{t('phase1.bulldozerDescription')}</p><p className="mt-2 font-black text-clay">{t('phase1.truthProgress', { count: phase1State.bulldozer.truthExposes })}</p><button className="mt-3 w-full rounded-xl bg-clay px-4 py-3 font-bold text-white hover:bg-forest" onClick={exposeTruth}>{t('phase1.exposeTruth')}</button></div>}
