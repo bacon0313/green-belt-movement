@@ -478,7 +478,7 @@ function useGameState() {
           phase1: {
             ...DEFAULT_PHASE1_STATE,
             ...(value.phase1 || {}),
-            roleLimits: { ...DEFAULT_PHASE1_STATE.roleLimits, ...(value.phase1?.roleLimits || {}) },
+            roleLimits: getWaveRoleLimits(value.phase1?.substage || DEFAULT_PHASE1_STATE.substage),
             roleCounts: { ...DEFAULT_PHASE1_STATE.roleCounts, ...(value.phase1?.roleCounts || {}) },
             momentumBoost: { ...DEFAULT_PHASE1_STATE.momentumBoost, ...(value.phase1?.momentumBoost || {}) },
             bulldozer: { ...DEFAULT_PHASE1_STATE.bulldozer, ...(value.phase1?.bulldozer || {}) },
@@ -521,7 +521,7 @@ function useGameState() {
           phase1: {
             ...DEFAULT_PHASE1_STATE,
             ...(current.phase1 || {}),
-            roleLimits: { ...DEFAULT_PHASE1_STATE.roleLimits, ...(current.phase1?.roleLimits || {}) },
+            roleLimits: getWaveRoleLimits(current.phase1?.substage || DEFAULT_PHASE1_STATE.substage),
             roleCounts: { ...DEFAULT_PHASE1_STATE.roleCounts, ...(current.phase1?.roleCounts || {}) },
             momentumBoost: { ...DEFAULT_PHASE1_STATE.momentumBoost, ...(current.phase1?.momentumBoost || {}) },
             bulldozer: { ...DEFAULT_PHASE1_STATE.bulldozer, ...(current.phase1?.bulldozer || {}) },
@@ -963,6 +963,12 @@ function getWaveRoleLimit(substage) {
 function getWaveRoleLimits(substage) {
   const limit = getWaveRoleLimit(substage)
   return Object.fromEntries(Object.keys(DEFAULT_PHASE1_STATE.roleLimits).map((role) => [role, limit]))
+}
+
+function canExceedWaveOneRoleLimit(phase1, player) {
+  return phase1?.substage === 'WAVE_1'
+    && player?.role === 'Observer'
+    && Boolean(player.convinced)
 }
 
 function countPlayerRoles(players) {
@@ -1539,17 +1545,15 @@ function PlayerView({ gameState }) {
         const autoUnlockedIds = getObserverJoinUnlockIds(currentPhase1, current.players)
         const observerCanPromote = currentPlayer.role === 'Observer'
           && (currentPlayer.convinced || currentPlayer.joinActionUnlocked || autoUnlockedIds.has(playerId))
+        const canExceedWaveLimit = canExceedWaveOneRoleLimit(currentPhase1, currentPlayer)
         if (currentPlayer.role === 'Observer' && role !== 'Observer'
           && !observerCanPromote && currentPhase1.allowRoleSwitch === false) return undefined
         if (currentPlayer.role !== 'Observer' && currentPlayer.role !== role
           && currentPhase1.allowRoleSwitch === false) return undefined
-        const limits = {
-          ...DEFAULT_PHASE1_STATE.roleLimits,
-          ...(current.phase1?.roleLimits || {}),
-        }
         const playerEntries = Object.entries(current.players)
         const currentRoleCount = playerEntries.filter(([id, entry]) => id !== playerId && entry.role === role).length
-        if (role !== 'Observer' && currentRoleCount >= Number(limits[role] || 0)) return undefined
+        if (role !== 'Observer' && !canExceedWaveLimit
+          && currentRoleCount >= getWaveRoleLimit(currentPhase1.substage)) return undefined
         const nextPlayer = {
           ...currentPlayer,
           role,
@@ -2247,7 +2251,7 @@ function PlayerView({ gameState }) {
           <p className="mt-3 text-sm text-forest/70">{t('phase1.chooseRoleDescription')}</p>
           <div className="mt-6 grid gap-3">
             {ROLES.map((role) => {
-              const limit = role.id === 'Observer' ? null : Number(phase1State.roleLimits?.[role.id] || 0)
+              const limit = role.id === 'Observer' ? null : getWaveRoleLimit(phase1State.substage)
               const count = roleCounts[role.id] || 0
               const full = limit !== null && count >= limit
               return (
@@ -2310,7 +2314,9 @@ function PlayerView({ gameState }) {
         {selectedRole && (
           <div className="mt-5 grid gap-2">
             {ROLES.filter((role) => role.id !== currentRole).map((role) => {
-              const limit = role.id === 'Observer' ? null : Number(phase1State.roleLimits?.[role.id] || 0)
+              const limit = role.id === 'Observer' || canExceedWaveOneRoleLimit(phase1State, player)
+                ? null
+                : getWaveRoleLimit(phase1State.substage)
               const count = roleCounts[role.id] || 0
               const full = limit !== null && count >= limit
               return <button className="flex items-center justify-between rounded-xl border border-forest/10 px-4 py-3 text-left hover:bg-moss disabled:cursor-not-allowed disabled:opacity-40" disabled={full} key={role.id} onClick={() => chooseRole(role.id)}><span><span className="font-bold">{t(`roles.${role.id}.name`)}</span><span className="block text-xs text-forest/60">{t(`roles.${role.id}.description`)}</span></span><span className="ml-3 shrink-0 text-xs font-black">{full ? t('phase1.full') : limit === null ? t('phase1.unlimited') : `${count} / ${limit}`}</span></button>
@@ -3123,7 +3129,7 @@ function AdminView({ gameState }) {
           <div className="mt-5">
             <p className="text-sm font-bold text-forest/70">{t('phase1.roleLimits')}</p>
             <div className="mt-3 grid gap-3 md:grid-cols-3">
-              {['Tree Planter', 'Community Organizer', 'Publicity Campaigner'].map((role) => <label className="rounded-2xl bg-cream px-4 py-3 text-sm font-bold" key={role}>{t(`roles.${role}.name`)}<input className="mt-2 w-full rounded-xl border border-forest/15 bg-white px-3 py-2 text-lg" disabled={busy} min="0" onChange={(event) => changeState({ [`phase1/roleLimits/${role}`]: Math.max(0, Number(event.target.value)) })} type="number" value={phase1State.roleLimits?.[role] ?? 2} /></label>)}
+              {['Tree Planter', 'Community Organizer', 'Publicity Campaigner'].map((role) => <div className="rounded-2xl bg-cream px-4 py-3 text-sm font-bold" key={role}>{t(`roles.${role}.name`)}<p className="mt-2 rounded-xl border border-forest/15 bg-white px-3 py-2 text-lg">{getWaveRoleLimit(phase1State.substage)}</p></div>)}
             </div>
           </div>
           <button
