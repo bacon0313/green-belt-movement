@@ -2854,7 +2854,6 @@ function ScreenView({ gameState, onReturnToLobby, isResetting, resetError }) {
               <h2 className="truncate text-xl font-black text-[#F5F2EB] lg:text-3xl">{t(`phases.${gameState.phase}`)} · {t(`phase1.${waveNameKey}`)}</h2>
             </div>
               <div className="flex shrink-0 items-center gap-2">
-                <LanguageToggle inline />
                 <div className={`rounded-2xl border px-4 py-2 text-center ${timerOverTarget ? 'animate-pulse border-orange-300 bg-orange-50 text-orange-800' : 'border-[#2A4D3B] bg-[#0E2218] text-[#F5F2EB]'}`}>
                   <p className={`text-[11px] font-black uppercase tracking-wider lg:text-[13px] ${timerOverTarget ? '' : 'text-[#A3B8AD]'}`}>{t('screen.sessionTimer')}</p>
                   <p className={`text-base font-black tabular-nums lg:text-xl ${timerOverTarget ? '' : 'text-[#4ADE80]'}`}>⏱ {formatSessionTime(sessionTimer.elapsedSeconds)} / {formatSessionTime(sessionTimer.targetSeconds)}</p>
@@ -3695,10 +3694,6 @@ function AppContent() {
   if (activeRole === 'screen') {
     return (
       <div className={`h-screen w-screen overflow-hidden ${gameState.emergency?.active ? 'emergency-flash' : ''} ${activeWarning ? 'warning-screen-pulse' : ''}`}>
-        {(gameState.phase === 'LOBBY'
-          || gameState.phase === 'FINISHED'
-          || PHASE_2_PHASES.includes(gameState.phase)
-          || gameState.phase === 'FINAL_RESULTS') && <LanguageToggle />}
         <ScreenView
           gameState={gameState}
           isResetting={stageResetting}
