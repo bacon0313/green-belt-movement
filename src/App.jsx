@@ -110,7 +110,10 @@ const DEFAULT_SESSION_TIMER = {
   configVersion: 1,
 }
 const DEFAULT_GOALS = { trees: 7000, petitions: 80000 }
-const PREVIOUS_DEFAULT_GOALS = { trees: 1500, petitions: 12000 }
+const PREVIOUS_DEFAULT_GOALS = [
+  { trees: 1500, petitions: 12000 },
+  { trees: 8000, petitions: 70000 },
+]
 const MIN_ACTION_COOLDOWN_MS = 2000
 const SOLIDARITY_COOLDOWNS_MS = {
   WAVE_1: 7000,
@@ -240,8 +243,10 @@ function mergeGoals(value) {
 
 function migrateDefaultGoals(value) {
   if (!value) return DEFAULT_GOALS
-  const isPreviousDefault = Number(value.trees) === PREVIOUS_DEFAULT_GOALS.trees
-    && Number(value.petitions) === PREVIOUS_DEFAULT_GOALS.petitions
+  const isPreviousDefault = PREVIOUS_DEFAULT_GOALS.some((previousGoals) => (
+    Number(value.trees) === previousGoals.trees
+      && Number(value.petitions) === previousGoals.petitions
+  ))
   return isPreviousDefault ? DEFAULT_GOALS : mergeGoals(value)
 }
 
@@ -2763,6 +2768,11 @@ function ScreenView({ gameState, onReturnToLobby, isResetting, resetError }) {
   const targetColor = gameState.emergency?.targetColor
   const recentActionCount = Object.values(gameState.activityFeed || {}).filter((activity) => Date.now() - Number(activity.createdAt || 0) <= 5000).length
   const playerJoinUrl = window.location.origin
+  const currentActionCooldownSeconds = getActionCooldownMs(
+    getPhase1WaveRules(phase1.substage).actionCooldownMs,
+    momentumSeconds > 0,
+  ) / 1000
+  const actionCooldownLabel = currentActionCooldownSeconds.toFixed(1).replace(/\.0$/, '')
   const activityItems = Object.values(gameState.activityFeed || {})
     .sort((a, b) => Number(b.createdAt || 0) - Number(a.createdAt || 0))
     .slice(0, 5)
@@ -2793,10 +2803,10 @@ function ScreenView({ gameState, onReturnToLobby, isResetting, resetError }) {
     )
   }
   return (
-    <main className="relative flex h-screen min-h-[650px] w-screen flex-col gap-3 overflow-hidden bg-[#0E2218] p-3 text-[#F5F2EB] lg:p-4">
+    <main className="relative flex h-screen min-h-[650px] w-screen flex-col gap-2.5 overflow-hidden bg-[#0E2218] p-2.5 text-[#F5F2EB] lg:p-3">
       <FinalCountdownBanner endingAt={gameState.endingAt} stage />
-      <section className="grid shrink-0 grid-cols-[minmax(0,1.45fr)_minmax(260px,0.65fr)] gap-3">
-        <div className="rounded-3xl border border-[#2A4D3B] bg-[#163123]/90 p-3 shadow-sm backdrop-blur-md lg:p-4">
+      <section className="grid shrink-0 grid-cols-[minmax(0,1.45fr)_minmax(260px,0.65fr)] gap-2.5">
+        <div className="rounded-3xl border border-[#2A4D3B] bg-[#163123]/90 p-2.5 shadow-sm backdrop-blur-md lg:p-3">
           <div className="flex items-center justify-between gap-4">
             <div className="min-w-0">
               <p className="text-xs font-black uppercase tracking-[0.18em] text-[#A3B8AD] lg:text-sm">{t('screen.currentPhase')}</p>
@@ -2822,7 +2832,7 @@ function ScreenView({ gameState, onReturnToLobby, isResetting, resetError }) {
             </div>
           </div>
         </div>
-        <aside className="rounded-3xl border border-[#2A4D3B] bg-[#163123]/90 p-3 shadow-sm backdrop-blur-md lg:p-4">
+        <aside className="rounded-3xl border border-[#2A4D3B] bg-[#163123]/90 p-2.5 shadow-sm backdrop-blur-md lg:p-3">
           <p className="text-xs font-black uppercase tracking-[0.16em] text-[#A3B8AD] lg:text-sm">{t('screen.liveMvp')}</p>
           <div className="mt-2 space-y-1.5">
             {mvpPlayers.length > 0 ? mvpPlayers.map((player, index) => (
@@ -2844,8 +2854,8 @@ function ScreenView({ gameState, onReturnToLobby, isResetting, resetError }) {
         <h2 className="absolute left-1/2 top-3 z-10 -translate-x-1/2 rounded-full border border-white/30 bg-[#163123]/85 px-5 py-2 text-center text-sm font-black text-[#F5F2EB] shadow-sm backdrop-blur-md lg:top-4 lg:text-lg">
           {t('screen.ecoCanvas')} · {t(`screen.${forestStatusKey}`)}
         </h2>
-        <aside className="absolute left-3 top-1/2 z-10 flex w-[25%] min-w-[205px] max-w-[330px] -translate-y-1/2 flex-col gap-2 lg:left-5 lg:gap-3">
-          <div className="rounded-2xl border border-white/40 bg-[rgba(246,242,233,0.88)] p-3 text-[#163123] shadow-xl backdrop-blur-md lg:rounded-3xl lg:p-5">
+        <aside className="absolute left-3 top-1/2 z-10 flex w-[23%] min-w-[180px] max-w-[300px] -translate-y-1/2 flex-col lg:left-4">
+          <div className="rounded-2xl border border-white/40 bg-[rgba(246,242,233,0.88)] p-2.5 text-[#163123] shadow-xl backdrop-blur-md lg:rounded-3xl lg:p-4">
             <p className="text-[10px] font-black uppercase tracking-wider text-[#526B5D] lg:text-sm">🌳 {t('screen.treesPlanted')}</p>
             <p className="mt-1 text-2xl font-black tabular-nums text-[#163123] lg:text-4xl">{treeCount.toLocaleString()}</p>
             <div className="mt-1 flex items-center justify-between gap-2 text-[10px] font-bold text-[#526B5D] lg:text-xs">
@@ -2855,14 +2865,14 @@ function ScreenView({ gameState, onReturnToLobby, isResetting, resetError }) {
             <div className="mt-2 h-2.5 overflow-hidden rounded-full bg-forest/10 lg:h-3">
               <div className="h-full rounded-full bg-leaf transition-[width] duration-700 ease-out" style={{ width: `${treeProgress}%` }} />
             </div>
-          </div>
-          <div className="rounded-2xl border border-white/40 bg-[rgba(246,242,233,0.88)] p-3 text-[#163123] shadow-xl backdrop-blur-md lg:rounded-3xl lg:p-5">
-            <p className="text-[10px] font-black uppercase tracking-wider text-[#526B5D] lg:text-sm">🌱 {t('screen.sharedSeedlings')}</p>
-            <p className="mt-1 text-2xl font-black tabular-nums text-[#163123] lg:text-4xl">{sharedSeedlings.toLocaleString()}</p>
+            <div className="mt-2 flex items-center justify-between gap-2 border-t border-[#163123]/20 pt-2 text-[10px] font-bold text-[#526B5D] lg:text-xs">
+              <span>🌱 {t('screen.sharedSeedlings')}</span>
+              <span className="text-sm font-black tabular-nums text-[#163123] lg:text-base">{sharedSeedlings.toLocaleString()}</span>
+            </div>
           </div>
         </aside>
-        <aside className="absolute right-3 top-1/2 z-10 w-[25%] min-w-[205px] max-w-[330px] -translate-y-1/2 lg:right-5">
-          <div className="rounded-2xl border border-white/40 bg-[rgba(246,242,233,0.88)] p-3 text-[#163123] shadow-xl backdrop-blur-md lg:rounded-3xl lg:p-5">
+        <aside className="absolute right-3 top-1/2 z-10 w-[23%] min-w-[180px] max-w-[300px] -translate-y-1/2 lg:right-4">
+          <div className="rounded-2xl border border-white/40 bg-[rgba(246,242,233,0.88)] p-2.5 text-[#163123] shadow-xl backdrop-blur-md lg:rounded-3xl lg:p-4">
             <p className="text-[10px] font-black uppercase tracking-wider text-[#526B5D] lg:text-sm">✍️ {t('screen.npcSignatures')}</p>
             <p className="mt-1 text-2xl font-black tabular-nums text-[#163123] lg:text-4xl">{petitionCount.toLocaleString()}</p>
             <div className="mt-1 flex items-center justify-between gap-2 text-[10px] font-bold text-[#526B5D] lg:text-xs">
@@ -2895,8 +2905,8 @@ function ScreenView({ gameState, onReturnToLobby, isResetting, resetError }) {
         )}
       </section>
 
-      <section className="grid min-h-[205px] max-h-[260px] shrink-0 grid-cols-[minmax(0,1.55fr)_minmax(245px,0.82fr)_minmax(300px,1.15fr)] gap-3">
-        <div className="min-h-0 overflow-hidden rounded-3xl border border-[#2A4D3B] bg-[#163123]/90 p-3 shadow-sm backdrop-blur-md lg:p-4">
+      <section className="grid min-h-[190px] max-h-[230px] shrink-0 grid-cols-[minmax(0,1.55fr)_minmax(245px,0.82fr)_minmax(300px,1.15fr)] gap-2.5">
+        <div className="min-h-0 overflow-hidden rounded-3xl border border-[#2A4D3B] bg-[#163123]/90 p-2 shadow-sm backdrop-blur-md lg:p-3">
           <div className="flex items-center justify-between gap-2">
             <p className="text-xs font-black uppercase tracking-[0.15em] text-[#F5F2EB] lg:text-sm">{t('screen.roleLevels')}</p>
             <span className="rounded-full bg-[#0E2218] px-2 py-1 text-[9px] font-bold text-[#A3B8AD] lg:text-[10px]">{t('phase1.supportCost')}</span>
@@ -2931,18 +2941,23 @@ function ScreenView({ gameState, onReturnToLobby, isResetting, resetError }) {
             ))}
           </div>
         </div>
-        <div className="min-h-0 overflow-hidden rounded-3xl border border-[#2A4D3B] bg-[#163123]/90 p-3 shadow-sm backdrop-blur-md lg:p-4">
-          <p className="text-xs font-black uppercase tracking-[0.15em] text-[#F5F2EB] lg:text-sm">{t('screen.waveStatus')}</p>
-          <h3 className="mt-2 text-lg font-black leading-tight text-[#4ADE80] lg:text-2xl">{t(`phase1.${waveNameKey}`)}</h3>
-          <p className="mt-1 text-[10px] font-medium leading-relaxed text-[#A3B8AD] lg:text-xs">{t(`phase1.${phase1.substage === 'WAVE_2' ? 'waveTwoRule' : phase1.substage === 'WAVE_3' ? 'waveThreeRule' : 'waveOneRule'}`)}</p>
-          <div className="mt-3 flex flex-wrap gap-2">
-            {momentumSeconds > 0 && <span className="rounded-full bg-amber-100 px-2.5 py-1 text-[10px] font-black text-amber-900 lg:text-xs">⚡ {t('phase1.momentumBoost', { seconds: momentumSeconds })}</span>}
-            {phase1.bulldozer?.active && <span className="animate-pulse rounded-full bg-red-700 px-2.5 py-1 text-[10px] font-black text-white lg:text-xs">🚜 {t('screen.bulldozerActive')}</span>}
-            {rallySeconds > 0 && <span className="rounded-full bg-[#4ADE80]/15 px-2.5 py-1 text-[10px] font-black text-[#4ADE80] lg:text-xs">🤝 {t('screen.communityRally')} · {rallySeconds}s</span>}
-            {momentumSeconds === 0 && !phase1.bulldozer?.active && rallySeconds === 0 && <span className="rounded-full bg-[#0E2218] px-2.5 py-1 text-[10px] font-bold text-[#A3B8AD] lg:text-xs">🌿 {t('screen.movementActive')}</span>}
+        <div className="min-h-0 overflow-hidden rounded-3xl border border-[#2A4D3B] bg-[#163123]/90 p-2 shadow-sm backdrop-blur-md lg:p-3">
+          <p className="text-xs font-black uppercase tracking-[0.15em] text-[#F5F2EB] lg:text-sm">{t('screen.quickJoin')}</p>
+          <div className="mt-2 grid grid-cols-[auto_minmax(0,1fr)] items-center gap-3">
+            <div className="rounded-xl bg-white p-1.5 shadow-sm">
+              <QRCodeSVG value={playerJoinUrl} size={88} level="M" includeMargin />
+            </div>
+            <div className="min-w-0">
+              <p className="text-[10px] font-bold text-[#A3B8AD] lg:text-xs">{t('screen.joinGame')}</p>
+              <p className="mt-1 break-all text-[10px] font-black text-[#F5F2EB] lg:text-xs">{playerJoinUrl}</p>
+              <p className="mt-2 text-[10px] font-bold text-[#A3B8AD] lg:text-xs">
+                {t('screen.actionCooldown', { seconds: actionCooldownLabel })}
+              </p>
+              {momentumSeconds > 0 && <p className="mt-1 truncate text-[9px] font-black text-[#4ADE80] lg:text-[10px]">⚡ {t('phase1.momentumBoost', { seconds: momentumSeconds })}</p>}
+            </div>
           </div>
         </div>
-        <div className="min-h-0 overflow-hidden rounded-3xl border border-[#2A4D3B] bg-[#163123]/90 p-3 shadow-sm backdrop-blur-md lg:p-4">
+        <div className="min-h-0 overflow-hidden rounded-3xl border border-[#2A4D3B] bg-[#163123]/90 p-2 shadow-sm backdrop-blur-md lg:p-3">
           <div className="flex items-center justify-between gap-2">
             <p className="text-xs font-black uppercase tracking-[0.15em] text-[#F5F2EB] lg:text-sm">{t('screen.activityWall')}</p>
             <span className="rounded-full bg-[#0E2218] px-2 py-1 text-[9px] font-bold text-[#A3B8AD]">{activityItems.length}</span>
