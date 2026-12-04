@@ -24,6 +24,7 @@ const DEFAULT_INDICATORS = {
 
 const DEFAULT_PHASE1_STATE = {
   substage: 'WAVE_1',
+  waveStartedAt: 0,
   allowRoleSwitch: false,
   boostExpiresAt: 0,
   roleLimits: {
@@ -91,7 +92,8 @@ const DEFAULT_SESSION_TIMER = {
   manuallyPaused: false,
   configVersion: 1,
 }
-const DEFAULT_GOALS = { trees: 1500, petitions: 12000 }
+const DEFAULT_GOALS = { trees: 7000, petitions: 80000 }
+const PREVIOUS_DEFAULT_GOALS = { trees: 1500, petitions: 12000 }
 const MIN_ACTION_COOLDOWN_MS = 2000
 
 function mergeRoleLevels(value) {
@@ -210,6 +212,13 @@ function mergeGoals(value) {
   }
 }
 
+function migrateDefaultGoals(value) {
+  if (!value) return DEFAULT_GOALS
+  const isPreviousDefault = Number(value.trees) === PREVIOUS_DEFAULT_GOALS.trees
+    && Number(value.petitions) === PREVIOUS_DEFAULT_GOALS.petitions
+  return isPreviousDefault ? DEFAULT_GOALS : mergeGoals(value)
+}
+
 function normalizeNickname(nickname) {
   return String(nickname || '').normalize('NFKC').trim().replace(/\s+/g, ' ').toLowerCase()
 }
@@ -255,10 +264,15 @@ const DEFAULT_GAME_STATE = {
 }
 
 const PHASE_1_SUBSTAGES = ['WAVE_1', 'WAVE_2', 'WAVE_3']
+const WAVE_ROLE_LIMITS = {
+  WAVE_1: 2,
+  WAVE_2: 6,
+  WAVE_3: 10,
+}
 const PHASE1_WAVE_RULES = {
   WAVE_1: { actionCooldownMs: 5000, campaignCooldownMs: 5000, roleLimit: 2, treeYield: 1, megaRallyUnlocked: false },
   WAVE_2: { actionCooldownMs: 3500, campaignCooldownMs: 3500, roleLimit: 6, treeYield: 2, megaRallyUnlocked: false },
-  WAVE_3: { actionCooldownMs: 2500, campaignCooldownMs: 2500, roleLimit: 15, treeYield: 1, megaRallyUnlocked: true },
+  WAVE_3: { actionCooldownMs: 2500, campaignCooldownMs: 2500, roleLimit: 10, treeYield: 1, megaRallyUnlocked: true },
 }
 const ROLE_UPGRADE_FLOWS = {
   'Community Organizer': { levelKey: 'planterLevel', progressKey: 'planterProgress', targetKey: 'planters' },
@@ -497,7 +511,7 @@ function useGameState() {
           )),
           seeds: current.sharedSeeds ?? current.seeds ?? DEFAULT_GAME_STATE.sharedSeeds,
           sharedSeeds: current.sharedSeeds ?? current.seeds ?? DEFAULT_GAME_STATE.sharedSeeds,
-          goals: mergeGoals(current.goals),
+          goals: migrateDefaultGoals(current.goals),
           roleLevels: mergeRoleLevels(current.roleLevels),
           apModelVersion: AP_MODEL_VERSION,
           organizationAP: migrated.organizationAP,
@@ -674,6 +688,36 @@ function usePhase1AutoFinish(gameState) {
     const timer = window.setTimeout(finishIfReady, Math.max(0, endingAt - Date.now()))
     return () => window.clearTimeout(timer)
   }, [gameState.phase, gameState.endingAt, gameState.trees, gameState.petitions, gameState.goals])
+}
+
+function useWaveObserverUnlocks(gameState) {
+  useEffect(() => {
+    const phase1 = gameState.phase1 || DEFAULT_PHASE1_STATE
+    if (!database || gameState.phase !== 'PHASE_1' || !['WAVE_2', 'WAVE_3'].includes(phase1.substage)) return undefined
+
+    const syncUnlocks = () => {
+      runTransaction(ref(database, 'gameState'), (current) => {
+        if (current?.phase !== 'PHASE_1') return undefined
+        const currentPhase1 = { ...DEFAULT_PHASE1_STATE, ...(current.phase1 || {}) }
+        const unlockIds = getObserverJoinUnlockIds(currentPhase1, current.players, Date.now())
+        let changed = false
+        const nextPlayers = { ...(current.players || {}) }
+        unlockIds.forEach((playerId) => {
+          if (nextPlayers[playerId]?.joinActionUnlocked) return
+          nextPlayers[playerId] = { ...nextPlayers[playerId], joinActionUnlocked: true }
+          changed = true
+        })
+        if (!changed) return undefined
+        return { ...current, players: nextPlayers }
+      }).catch((error) => console.error('Unable to unlock Observer role selection:', error))
+    }
+
+    syncUnlocks()
+    if (phase1.substage !== 'WAVE_3' || !phase1.waveStartedAt) return undefined
+    const remaining = Math.max(0, Number(phase1.waveStartedAt) + 15000 - Date.now())
+    const timer = window.setTimeout(syncUnlocks, remaining)
+    return () => window.clearTimeout(timer)
+  }, [gameState.phase, gameState.phase1?.substage, gameState.phase1?.waveStartedAt, gameState.players])
 }
 
 function useSeedBank(upgrades) {
@@ -886,6 +930,39 @@ function getSituation(situationId) {
 
 function getPhase1WaveRules(substage) {
   return PHASE1_WAVE_RULES[substage] || PHASE1_WAVE_RULES.WAVE_1
+}
+
+function getObserverJoinUnlockIds(phase1, players, now = Date.now()) {
+  const observers = Object.entries(players || {})
+    .filter(([, player]) => player.role === 'Observer')
+    .sort(([, a], [, b]) => Number(b.awakeningProgress || 0) - Number(a.awakeningProgress || 0)
+      || Number(a.joinedAt || 0) - Number(b.joinedAt || 0))
+  const wave = phase1?.substage
+
+  if (wave === 'WAVE_2') {
+    return new Set(observers
+      .filter(([, player], index) => Number(player.awakeningProgress || 0) >= 25 || index < 6)
+      .map(([playerId]) => playerId))
+  }
+
+  if (wave === 'WAVE_3') {
+    const waveStartedAt = Number(phase1?.waveStartedAt || 0)
+    const timeUnlockReached = waveStartedAt > 0 && now - waveStartedAt >= 15000
+    return new Set(observers
+      .filter(([, player]) => Number(player.awakeningProgress || 0) >= 50 || timeUnlockReached)
+      .map(([playerId]) => playerId))
+  }
+
+  return new Set()
+}
+
+function getWaveRoleLimit(substage) {
+  return WAVE_ROLE_LIMITS[substage] || WAVE_ROLE_LIMITS.WAVE_1
+}
+
+function getWaveRoleLimits(substage) {
+  const limit = getWaveRoleLimit(substage)
+  return Object.fromEntries(Object.keys(DEFAULT_PHASE1_STATE.roleLimits).map((role) => [role, limit]))
 }
 
 function countPlayerRoles(players) {
@@ -1288,6 +1365,19 @@ function PlayerView({ gameState }) {
     ...counts,
     [entry.role]: (counts[entry.role] || 0) + 1,
   }), {})
+  const wave3JoinUnlockSeconds = useCountdownUntil(
+    phase1State.substage === 'WAVE_3' ? Number(phase1State.waveStartedAt || 0) + 15000 : 0,
+  )
+  const autoUnlockedObserverIds = getObserverJoinUnlockIds(
+    phase1State,
+    gameState.players,
+    phase1State.substage === 'WAVE_3' && wave3JoinUnlockSeconds === 0 && phase1State.waveStartedAt
+      ? Number(phase1State.waveStartedAt) + 15000
+      : Date.now(),
+  )
+  const observerCanJoinAction = Boolean(
+    player?.convinced || player?.joinActionUnlocked || autoUnlockedObserverIds.has(playerId),
+  )
   const actionRoleIds = ['Tree Planter', 'Community Organizer', 'Publicity Campaigner']
   const actionRoleCapacity = actionRoleIds.reduce((total, role) => total + Number(phase1State.roleLimits?.[role] ?? 0), 0)
   const actionRoleCount = actionRoleIds.reduce((total, role) => total + Number(roleCounts[role] || 0), 0)
@@ -1441,13 +1531,18 @@ function PlayerView({ gameState }) {
   async function chooseRole(role) {
     if (!playerId || !database) return
     vibrateDevice()
-    if (currentRole === 'Observer' && phase1State.allowRoleSwitch === false && !player?.convinced) {
-      setError(t('phase1.observerPersuasionRequired'))
-      return
-    }
     try {
       const result = await runTransaction(ref(database, 'gameState'), (current) => {
         if (current?.phase !== 'PHASE_1' || !current?.players?.[playerId]) return undefined
+        const currentPlayer = current.players[playerId]
+        const currentPhase1 = { ...DEFAULT_PHASE1_STATE, ...(current.phase1 || {}) }
+        const autoUnlockedIds = getObserverJoinUnlockIds(currentPhase1, current.players)
+        const observerCanPromote = currentPlayer.role === 'Observer'
+          && (currentPlayer.convinced || currentPlayer.joinActionUnlocked || autoUnlockedIds.has(playerId))
+        if (currentPlayer.role === 'Observer' && role !== 'Observer'
+          && !observerCanPromote && currentPhase1.allowRoleSwitch === false) return undefined
+        if (currentPlayer.role !== 'Observer' && currentPlayer.role !== role
+          && currentPhase1.allowRoleSwitch === false) return undefined
         const limits = {
           ...DEFAULT_PHASE1_STATE.roleLimits,
           ...(current.phase1?.roleLimits || {}),
@@ -1456,7 +1551,7 @@ function PlayerView({ gameState }) {
         const currentRoleCount = playerEntries.filter(([id, entry]) => id !== playerId && entry.role === role).length
         if (role !== 'Observer' && currentRoleCount >= Number(limits[role] || 0)) return undefined
         const nextPlayer = {
-          ...current.players[playerId],
+          ...currentPlayer,
           role,
           situation: role === 'Observer'
             ? (current.players[playerId].situation || SURVIVAL_SITUATIONS[Math.floor(Math.random() * SURVIVAL_SITUATIONS.length)].id)
@@ -1465,26 +1560,19 @@ function PlayerView({ gameState }) {
             ? (current.players[playerId].needType || OBSERVER_NEEDS[Math.floor(Math.random() * OBSERVER_NEEDS.length)].id)
             : null,
           convinced: role === 'Observer' ? Boolean(current.players[playerId].convinced) : false,
+          joinActionUnlocked: false,
           solutionReceived: false,
           awakeningProgress: role === 'Observer' ? Number(current.players[playerId].awakeningProgress || 0) : 0,
           communityPoints: role === 'Observer' ? Number(current.players[playerId].communityPoints || 0) : 0,
         }
         const nextPlayers = { ...current.players, [playerId]: nextPlayer }
-        const previousRole = current.players[playerId]?.role
-        const persuadedConversion = previousRole === 'Observer' && Boolean(current.players[playerId].convinced)
         const updatedPhase1 = {
           ...current.phase1,
           roleCounts: countPlayerRoles(nextPlayers),
-          roleLimits: persuadedConversion && role !== 'Observer'
-            ? {
-                ...DEFAULT_PHASE1_STATE.roleLimits,
-                ...(current.phase1?.roleLimits || {}),
-                [role]: Number((current.phase1?.roleLimits || {})[role] ?? DEFAULT_PHASE1_STATE.roleLimits[role] ?? 2) + 1,
-              }
-            : {
-                ...DEFAULT_PHASE1_STATE.roleLimits,
-                ...(current.phase1?.roleLimits || {}),
-              },
+          roleLimits: {
+            ...DEFAULT_PHASE1_STATE.roleLimits,
+            ...(current.phase1?.roleLimits || {}),
+          },
         }
         return {
           ...current,
@@ -1493,7 +1581,9 @@ function PlayerView({ gameState }) {
         }
       })
       if (!result.committed) {
-        setError(t('phase1.roleFull'))
+        setError(currentRole === 'Observer' && !observerCanJoinAction && phase1State.allowRoleSwitch === false
+          ? t('phase1.observerPersuasionRequired')
+          : t('phase1.roleFull'))
         return
       }
       setSelectedRole('')
@@ -1589,7 +1679,7 @@ function PlayerView({ gameState }) {
       await runTransaction(ref(database, `gameState/players/${playerId}`), (current) => {
         if (!current || current.role !== 'Observer' || !current.solutionReceived) return undefined
         if (Number(current.awakeningProgress || 0) < 70) return undefined
-        return { ...current, awakeningProgress: 100, convinced: true, solutionReceived: false }
+        return { ...current, awakeningProgress: 100, convinced: true, joinActionUnlocked: true, solutionReceived: false }
       })
       setError('')
     } catch (convinceError) {
@@ -2213,8 +2303,8 @@ function PlayerView({ gameState }) {
         <h3 className="mt-1 text-2xl font-black">{t(`roles.${currentRole}.name`)}</h3>
         <p className="mt-2 text-sm text-forest/70">{t(`roles.${currentRole}.description`)}</p>
         {currentRole === 'Observer' && <div className="mt-3 rounded-2xl border border-leaf/20 bg-moss p-4"><p className="text-sm font-bold text-forest/60">{t('phase1.communityNeed')}</p><p className="mt-1 text-xl font-black">{player.needType === 'WATER' ? t('phase1.needWater') : player.needType === 'FIREWOOD' ? t('phase1.needFirewood') : t('phase1.needPark')}</p></div>}
-        {currentRole === 'Observer' && solutionAvailable && !player.convinced && <div className="mt-4 rounded-2xl border border-leaf/30 bg-moss p-4"><p className="font-black">{t('phase1.solutionCard')}</p><p className="mt-1 text-sm text-forest/70">{Number(player.awakeningProgress || 0) >= 70 ? t('phase1.readyForPersuasion') : t('phase1.needCampaignerPersuasion')}</p><button className="mt-4 w-full rounded-xl bg-forest px-4 py-3 font-bold text-white hover:bg-leaf disabled:cursor-not-allowed disabled:opacity-40" disabled={Number(player.awakeningProgress || 0) < 70} onClick={convinceObserver}>{t('phase1.convinced')}</button></div>}
-        {currentRole === 'Observer' && player.convinced && <button className="mt-5 w-full rounded-2xl bg-forest px-4 py-4 font-bold text-white hover:bg-leaf" onClick={() => setSelectedRole('choose')}>{t('phase1.chooseNewRole')}</button>}
+        {currentRole === 'Observer' && solutionAvailable && !observerCanJoinAction && <div className="mt-4 rounded-2xl border border-leaf/30 bg-moss p-4"><p className="font-black">{t('phase1.solutionCard')}</p><p className="mt-1 text-sm text-forest/70">{Number(player.awakeningProgress || 0) >= 70 ? t('phase1.readyForPersuasion') : t('phase1.needCampaignerPersuasion')}</p><button className="mt-4 w-full rounded-xl bg-forest px-4 py-3 font-bold text-white hover:bg-leaf disabled:cursor-not-allowed disabled:opacity-40" disabled={Number(player.awakeningProgress || 0) < 70} onClick={convinceObserver}>{t('phase1.convinced')}</button></div>}
+        {currentRole === 'Observer' && observerCanJoinAction && <button className="mt-5 w-full rounded-2xl bg-forest px-4 py-4 font-black text-white hover:bg-leaf" onClick={() => setSelectedRole('choose')}>{t('phase1.joinAction')}</button>}
         {currentRole !== 'Observer' && phase1State.allowRoleSwitch !== false && <button className="mt-5 text-sm font-bold text-leaf underline" onClick={() => setSelectedRole('choose')}>{t('player.changeRole')}</button>}
         {currentRole === 'Observer' && phase1State.allowRoleSwitch !== false && <button className="mt-5 text-sm font-bold text-leaf underline" onClick={() => setSelectedRole('choose')}>{t('player.changeRole')}</button>}
         {selectedRole && (
@@ -2708,11 +2798,9 @@ function AdminView({ gameState }) {
           phase1: {
             ...DEFAULT_PHASE1_STATE,
             substage: current.phase1?.substage || DEFAULT_PHASE1_STATE.substage,
+            waveStartedAt: Date.now(),
             allowRoleSwitch: current.phase1?.allowRoleSwitch ?? DEFAULT_PHASE1_STATE.allowRoleSwitch,
-            roleLimits: {
-              ...DEFAULT_PHASE1_STATE.roleLimits,
-              ...(current.phase1?.roleLimits || {}),
-            },
+            roleLimits: getWaveRoleLimits(current.phase1?.substage || DEFAULT_PHASE1_STATE.substage),
             roleCounts: { ...DEFAULT_PHASE1_STATE.roleCounts },
             momentumBoost: { ...DEFAULT_PHASE1_STATE.momentumBoost },
             bulldozer: { ...DEFAULT_PHASE1_STATE.bulldozer },
@@ -2729,13 +2817,39 @@ function AdminView({ gameState }) {
   }
 
   async function changeSubstage(substage) {
-    const roleLimit = substage === 'WAVE_1' ? 2 : substage === 'WAVE_2' ? 6 : 15
-    await changeState({
-      'phase1/substage': substage,
-      'phase1/roleLimits/Tree Planter': roleLimit,
-      'phase1/roleLimits/Community Organizer': roleLimit,
-      'phase1/roleLimits/Publicity Campaigner': roleLimit,
-    })
+    if (!database) return
+    setBusy(true)
+    try {
+      const result = await runTransaction(ref(database, 'gameState'), (current) => {
+        if (!current) return undefined
+        const now = Date.now()
+        const previousPhase1 = { ...DEFAULT_PHASE1_STATE, ...(current.phase1 || {}) }
+        const isWaveChange = previousPhase1.substage !== substage
+        const nextPhase1 = {
+          ...previousPhase1,
+          substage,
+          waveStartedAt: current.phase === 'PHASE_1' && isWaveChange ? now : previousPhase1.waveStartedAt,
+          roleLimits: getWaveRoleLimits(substage),
+        }
+        const nextPlayers = { ...(current.players || {}) }
+        if (current.phase === 'PHASE_1' && isWaveChange) {
+          getObserverJoinUnlockIds(nextPhase1, nextPlayers, now).forEach((playerId) => {
+            nextPlayers[playerId] = { ...nextPlayers[playerId], joinActionUnlocked: true }
+          })
+        }
+        return {
+          ...current,
+          players: nextPlayers,
+          phase1: nextPhase1,
+        }
+      })
+      if (!result.committed) throw new Error(t('admin.waveUpdateFailed'))
+      setError('')
+    } catch (waveError) {
+      setError(`${t('admin.waveUpdateFailed')}: ${waveError.message}`)
+    } finally {
+      setBusy(false)
+    }
   }
 
   async function toggleTownHall() {
@@ -2859,7 +2973,7 @@ function AdminView({ gameState }) {
           petitions: 0,
           players: Object.fromEntries(Object.entries(current.players || {}).map(([playerId, player]) => [
             playerId,
-            { ...player, role: null, situation: null, convinced: false, solutionReceived: false, awakeningProgress: 0, communityPoints: 0, actionCount: 0, score: 0, contributionPoints: 0, contributions: {}, lastDemandAt: null, lastConcernAt: null, lastPitchAt: null, lastSolutionSentAt: null, lastNurtureAt: null, lastRallyAt: null },
+            { ...player, role: null, situation: null, convinced: false, joinActionUnlocked: false, solutionReceived: false, awakeningProgress: 0, communityPoints: 0, actionCount: 0, score: 0, contributionPoints: 0, contributions: {}, lastDemandAt: null, lastConcernAt: null, lastPitchAt: null, lastSolutionSentAt: null, lastNurtureAt: null, lastRallyAt: null },
           ])),
           rally: { active: false, endsAt: 0 },
           oppositionEvent: null,
