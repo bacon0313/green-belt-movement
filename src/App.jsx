@@ -1548,7 +1548,7 @@ function PlayerView({ gameState }) {
         const canExceedWaveLimit = canExceedWaveOneRoleLimit(currentPhase1, currentPlayer)
         if (currentPlayer.role === 'Observer' && role !== 'Observer'
           && !observerCanPromote && currentPhase1.allowRoleSwitch === false) return undefined
-        if (currentPlayer.role !== 'Observer' && currentPlayer.role !== role
+        if (currentPlayer.role && currentPlayer.role !== 'Observer' && currentPlayer.role !== role
           && currentPhase1.allowRoleSwitch === false) return undefined
         const playerEntries = Object.entries(current.players)
         const currentRoleCount = playerEntries.filter(([id, entry]) => id !== playerId && entry.role === role).length
