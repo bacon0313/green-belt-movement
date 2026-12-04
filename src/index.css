@@ -79,6 +79,16 @@ button:active {
   to { opacity: 1; transform: translateY(0) scale(1); }
 }
 
+.lobby-player-enter {
+  animation: card-rise-in 280ms ease-out both;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .lobby-player-enter {
+    animation: none;
+  }
+}
+
 .card {
   animation: card-rise-in 280ms ease-out;
 }

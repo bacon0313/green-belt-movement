@@ -2731,6 +2731,16 @@ function PlayerView({ gameState }) {
   )
 }
 
+const LOBBY_ECOLOGY_ICONS = ['🌱', '🌿', '🌳', '🌻']
+
+function getLobbyEcologyIcon(player, index) {
+  const identity = String(player.id || player.nickname || index)
+  const hash = identity.split('').reduce((value, character) => (
+    (value * 31 + character.charCodeAt(0)) >>> 0
+  ), 0)
+  return LOBBY_ECOLOGY_ICONS[hash % LOBBY_ECOLOGY_ICONS.length]
+}
+
 function ScreenView({ gameState, onReturnToLobby, isResetting, resetError }) {
   const { t } = useLanguage()
   const sessionTimer = useSessionTimer(gameState.sessionTimer)
@@ -2777,21 +2787,57 @@ function ScreenView({ gameState, onReturnToLobby, isResetting, resetError }) {
         <section className="grid min-h-0 flex-1 grid-cols-[minmax(260px,0.8fr)_minmax(420px,1.2fr)] gap-5">
           <div className="flex flex-col items-center justify-center rounded-3xl border border-[#2A4D3B] bg-[#163123]/90 p-6 text-center shadow-sm backdrop-blur-md">
             <p className="text-sm font-black uppercase tracking-[0.3em] text-[#4ADE80]">LOBBY</p>
-            <h2 className="mt-2 text-3xl font-black lg:text-5xl">{t('screen.joinGame')}</h2>
+            <h1 className="mt-2 text-2xl font-black tracking-wide text-[#F5F2EB] lg:text-3xl xl:text-4xl">🌱 THE GREEN BELT MOVEMENT</h1>
+            <h2 className="mt-2 text-2xl font-black lg:text-4xl">{t('screen.joinGame')}</h2>
             <div className="mt-5 rounded-3xl bg-white p-4 shadow-xl">
               <QRCodeSVG value={playerJoinUrl} size={230} level="M" includeMargin />
             </div>
             <p className="mt-4 max-w-md break-all text-sm font-bold text-[#A3B8AD]">{playerJoinUrl}</p>
+            <p className="mt-4 rounded-full border border-[#4ADE80]/25 bg-[#0E2218]/75 px-5 py-2 text-sm font-black text-[#F5F2EB] shadow-sm">
+              🎯 {t('screen.teamGoal', {
+                trees: goals.trees.toLocaleString(),
+                signatures: goals.petitions.toLocaleString(),
+              })}
+            </p>
           </div>
-          <div className="min-h-0 overflow-hidden rounded-3xl border border-[#2A4D3B] bg-[#163123]/90 p-6 shadow-sm backdrop-blur-md">
-            <div className="flex items-end justify-between">
-              <div><p className="text-sm font-black uppercase tracking-widest text-[#A3B8AD]">{t('screen.connectedPlayersWall')}</p><h3 className="mt-1 text-3xl font-black text-[#4ADE80] lg:text-5xl">{players.length}</h3></div>
+          <div className="flex min-h-0 flex-col overflow-hidden rounded-3xl border border-[#2A4D3B] bg-[#163123]/90 p-6 shadow-sm backdrop-blur-md">
+            <div className="flex shrink-0 items-end justify-between">
+              <div><p className="text-base font-black uppercase tracking-widest text-[#A3B8AD] lg:text-lg">{t('screen.connectedPlayersWall')}</p><h3 className="mt-1 text-4xl font-black text-[#4ADE80] lg:text-5xl">{players.length}</h3></div>
               <Users className="text-[#4ADE80]" size={42} />
             </div>
-            <div className="mt-6 grid grid-cols-3 gap-3 overflow-hidden lg:grid-cols-4 xl:grid-cols-5">
-              {players.map((player, index) => <div className="rounded-2xl border border-[#2A4D3B] bg-[#0E2218]/70 px-3 py-4 text-center" key={`${player.nickname}-${index}`}><div className="mx-auto flex h-12 w-12 items-center justify-center rounded-full bg-[#4ADE80] text-lg font-black text-[#0E2218]">{player.nickname?.slice(0, 1).toUpperCase()}</div><p className="mt-2 truncate text-sm font-black text-[#F5F2EB] lg:text-base">{player.nickname}</p></div>)}
+            <div className="mt-3 min-h-0 flex-1 overflow-y-auto border-b border-[#2A4D3B] pb-4">
+              {players.length > 0 ? (
+                <div className="flex flex-wrap content-start gap-3">
+                  {players.map((player, index) => (
+                    <div className="lobby-player-enter flex max-w-full items-center gap-2 rounded-full border border-[#4ADE80]/45 bg-[#0E2218]/75 px-4 py-2.5 shadow-[0_0_16px_rgba(74,222,128,0.08)]" key={`${player.nickname}-${index}`}>
+                      <span aria-hidden="true" className="text-xl">{getLobbyEcologyIcon(player, index)}</span>
+                      <span className="max-w-[220px] truncate text-base font-black text-[#F5F2EB] lg:text-lg">{player.nickname}</span>
+                    </div>
+                  ))}
+                </div>
+              ) : (
+                <div className="flex h-full min-h-[140px] items-center justify-center gap-3 rounded-2xl bg-[#0E2218]/70 px-6 text-center">
+                  <span aria-hidden="true" className="h-3 w-3 shrink-0 animate-pulse rounded-full bg-[#4ADE80] shadow-[0_0_14px_rgba(74,222,128,0.8)]" />
+                  <p className="text-base font-bold text-[#A3B8AD] lg:text-lg">{t('screen.waitingPlayers')}</p>
+                </div>
+              )}
             </div>
-            {players.length === 0 && <p className="mt-10 rounded-2xl bg-[#0E2218]/70 p-8 text-center text-[#A3B8AD]">{t('screen.waitingPlayers')}</p>}
+            <section className="shrink-0 pt-4">
+              <h3 className="mb-3 text-sm font-black uppercase tracking-[0.2em] text-[#4ADE80] lg:text-base">{t('screen.howToPlayRoles')}</h3>
+              <div className="grid grid-cols-4 gap-3">
+                {[
+                  { icon: '🌱', role: 'Tree Planter', description: 'treePlanterTask' },
+                  { icon: '🤝', role: 'Community Organizer', description: 'communityOrganizerTask' },
+                  { icon: '📢', role: 'Publicity Campaigner', description: 'publicityCampaignerTask' },
+                  { icon: '👀', role: 'Observer', description: 'observerTask' },
+                ].map((role) => (
+                  <div className="min-w-0 rounded-2xl border border-[#2A4D3B] bg-[#0E2218]/70 p-3" key={role.role}>
+                    <p className="truncate text-xs font-black text-[#F5F2EB] lg:text-sm">{role.icon} {t(`roles.${role.role}.name`)}</p>
+                    <p className="mt-2 text-[10px] font-medium leading-relaxed text-[#A3B8AD] lg:text-xs">{t(`screen.${role.description}`)}</p>
+                  </div>
+                ))}
+              </div>
+            </section>
           </div>
         </section>
       </main>
