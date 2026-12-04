@@ -2768,11 +2768,6 @@ function ScreenView({ gameState, onReturnToLobby, isResetting, resetError }) {
   const targetColor = gameState.emergency?.targetColor
   const recentActionCount = Object.values(gameState.activityFeed || {}).filter((activity) => Date.now() - Number(activity.createdAt || 0) <= 5000).length
   const playerJoinUrl = window.location.origin
-  const currentActionCooldownSeconds = getActionCooldownMs(
-    getPhase1WaveRules(phase1.substage).actionCooldownMs,
-    momentumSeconds > 0,
-  ) / 1000
-  const actionCooldownLabel = currentActionCooldownSeconds.toFixed(1).replace(/\.0$/, '')
   const activityItems = Object.values(gameState.activityFeed || {})
     .sort((a, b) => Number(b.createdAt || 0) - Number(a.createdAt || 0))
     .slice(0, 5)
@@ -2809,39 +2804,39 @@ function ScreenView({ gameState, onReturnToLobby, isResetting, resetError }) {
         <div className="rounded-3xl border border-[#2A4D3B] bg-[#163123]/90 p-2.5 shadow-sm backdrop-blur-md lg:p-3">
           <div className="flex items-center justify-between gap-4">
             <div className="min-w-0">
-              <p className="text-xs font-black uppercase tracking-[0.18em] text-[#A3B8AD] lg:text-sm">{t('screen.currentPhase')}</p>
+              <p className="text-sm font-black uppercase tracking-[0.18em] text-[#A3B8AD] lg:text-base">{t('screen.currentPhase')}</p>
               <h2 className="truncate text-xl font-black text-[#F5F2EB] lg:text-3xl">{t(`phases.${gameState.phase}`)} · {t(`phase1.${waveNameKey}`)}</h2>
             </div>
               <div className="flex shrink-0 items-center gap-2">
                 <LanguageToggle inline />
                 <div className={`rounded-2xl border px-4 py-2 text-center ${timerOverTarget ? 'animate-pulse border-orange-300 bg-orange-50 text-orange-800' : 'border-[#2A4D3B] bg-[#0E2218] text-[#F5F2EB]'}`}>
-                  <p className={`text-[10px] font-black uppercase tracking-wider lg:text-xs ${timerOverTarget ? '' : 'text-[#A3B8AD]'}`}>{t('screen.sessionTimer')}</p>
+                  <p className={`text-[11px] font-black uppercase tracking-wider lg:text-[13px] ${timerOverTarget ? '' : 'text-[#A3B8AD]'}`}>{t('screen.sessionTimer')}</p>
                   <p className={`text-base font-black tabular-nums lg:text-xl ${timerOverTarget ? '' : 'text-[#4ADE80]'}`}>⏱ {formatSessionTime(sessionTimer.elapsedSeconds)} / {formatSessionTime(sessionTimer.targetSeconds)}</p>
                 </div>
             </div>
           </div>
           <div className="mt-3 border-t border-[#2A4D3B] pt-2">
-            <p className="mb-2 text-[10px] font-black uppercase tracking-[0.16em] text-[#A3B8AD] lg:text-xs">{t('screen.roleDistribution')}</p>
+            <p className="mb-2 text-xs font-black uppercase tracking-[0.16em] text-[#A3B8AD] lg:text-sm">{t('screen.roleDistribution')}</p>
             <div className="grid grid-cols-4 gap-2">
               {roleDistribution.map((role) => (
                 <div className="min-w-0 rounded-xl border border-[#2A4D3B] bg-[#0E2218]/70 px-2 py-1.5 lg:px-3" key={role.id}>
-                  <p className="truncate text-[10px] font-bold text-[#A3B8AD] lg:text-xs">{t(`roles.${role.id}.name`)}</p>
-                  <p className="text-sm font-black tabular-nums text-[#4ADE80] lg:text-lg">{role.count}{role.limit === null ? '' : ` / ${role.limit}`}</p>
+                  <p className="truncate text-xs font-bold text-[#A3B8AD] lg:text-sm">{t(`roles.${role.id}.name`)}</p>
+                  <p className="text-base font-black tabular-nums text-[#4ADE80] lg:text-xl">{role.count}{role.limit === null ? '' : ` / ${role.limit}`}</p>
                 </div>
               ))}
             </div>
           </div>
         </div>
         <aside className="rounded-3xl border border-[#2A4D3B] bg-[#163123]/90 p-2.5 shadow-sm backdrop-blur-md lg:p-3">
-          <p className="text-xs font-black uppercase tracking-[0.16em] text-[#A3B8AD] lg:text-sm">{t('screen.liveMvp')}</p>
+          <p className="text-sm font-black uppercase tracking-[0.16em] text-[#A3B8AD] lg:text-base">{t('screen.liveMvp')}</p>
           <div className="mt-2 space-y-1.5">
             {mvpPlayers.length > 0 ? mvpPlayers.map((player, index) => (
               <div className="flex items-center justify-between gap-3 rounded-xl border border-[#2A4D3B] bg-[#0E2218]/70 px-3 py-1.5" key={player.id}>
-                <p className="flex min-w-0 items-center text-sm font-black text-[#F5F2EB] lg:text-base">
+                <p className="flex min-w-0 items-center text-base font-black text-[#F5F2EB] lg:text-lg">
                   <span className="mr-2 shrink-0">{index === 0 ? '🥇' : index === 1 ? '🥈' : '🥉'}</span>
                   <span className="truncate">{player.nickname}</span>
                 </p>
-                <p className="shrink-0 text-sm font-black tabular-nums text-[#4ADE80] lg:text-base">{getContributionScore(player).toLocaleString()}</p>
+                <p className="shrink-0 text-base font-black tabular-nums text-[#4ADE80] lg:text-lg">{getContributionScore(player).toLocaleString()}</p>
               </div>
             )) : <p className="rounded-xl bg-[#0E2218]/70 px-3 py-3 text-sm font-bold text-[#A3B8AD]">{t('results.noWinner')}</p>}
           </div>
@@ -2856,16 +2851,16 @@ function ScreenView({ gameState, onReturnToLobby, isResetting, resetError }) {
         </h2>
         <aside className="absolute left-3 top-1/2 z-10 flex w-[23%] min-w-[180px] max-w-[300px] -translate-y-1/2 flex-col lg:left-4">
           <div className="rounded-2xl border border-white/40 bg-[rgba(246,242,233,0.88)] p-2.5 text-[#163123] shadow-xl backdrop-blur-md lg:rounded-3xl lg:p-4">
-            <p className="text-[10px] font-black uppercase tracking-wider text-[#526B5D] lg:text-sm">🌳 {t('screen.treesPlanted')}</p>
+            <p className="text-[11px] font-black uppercase tracking-wider text-[#526B5D] lg:text-[15px]">🌳 {t('screen.treesPlanted')}</p>
             <p className="mt-1 text-2xl font-black tabular-nums text-[#163123] lg:text-4xl">{treeCount.toLocaleString()}</p>
-            <div className="mt-1 flex items-center justify-between gap-2 text-[10px] font-bold text-[#526B5D] lg:text-xs">
+            <div className="mt-1 flex items-center justify-between gap-2 text-[11px] font-bold text-[#526B5D] lg:text-[13px]">
               <span>/ {goals.trees.toLocaleString()} {t('screen.treesPlanted').toLowerCase()}</span>
               <span>{Math.round(treeProgress)}%</span>
             </div>
             <div className="mt-2 h-2.5 overflow-hidden rounded-full bg-forest/10 lg:h-3">
               <div className="h-full rounded-full bg-leaf transition-[width] duration-700 ease-out" style={{ width: `${treeProgress}%` }} />
             </div>
-            <div className="mt-2 flex items-center justify-between gap-2 border-t border-[#163123]/20 pt-2 text-[10px] font-bold text-[#526B5D] lg:text-xs">
+            <div className="mt-2 flex items-center justify-between gap-2 border-t border-[#163123]/20 pt-2 text-[11px] font-bold text-[#526B5D] lg:text-[13px]">
               <span>🌱 {t('screen.sharedSeedlings')}</span>
               <span className="text-sm font-black tabular-nums text-[#163123] lg:text-base">{sharedSeedlings.toLocaleString()}</span>
             </div>
@@ -2873,9 +2868,9 @@ function ScreenView({ gameState, onReturnToLobby, isResetting, resetError }) {
         </aside>
         <aside className="absolute right-3 top-1/2 z-10 w-[23%] min-w-[180px] max-w-[300px] -translate-y-1/2 lg:right-4">
           <div className="rounded-2xl border border-white/40 bg-[rgba(246,242,233,0.88)] p-2.5 text-[#163123] shadow-xl backdrop-blur-md lg:rounded-3xl lg:p-4">
-            <p className="text-[10px] font-black uppercase tracking-wider text-[#526B5D] lg:text-sm">✍️ {t('screen.npcSignatures')}</p>
+            <p className="text-[11px] font-black uppercase tracking-wider text-[#526B5D] lg:text-[15px]">✍️ {t('screen.npcSignatures')}</p>
             <p className="mt-1 text-2xl font-black tabular-nums text-[#163123] lg:text-4xl">{petitionCount.toLocaleString()}</p>
-            <div className="mt-1 flex items-center justify-between gap-2 text-[10px] font-bold text-[#526B5D] lg:text-xs">
+            <div className="mt-1 flex items-center justify-between gap-2 text-[11px] font-bold text-[#526B5D] lg:text-[13px]">
               <span>/ {goals.petitions.toLocaleString()} {t('screen.npcSignatures').toLowerCase()}</span>
               <span>{Math.round(petitionProgress)}%</span>
             </div>
@@ -2905,16 +2900,16 @@ function ScreenView({ gameState, onReturnToLobby, isResetting, resetError }) {
         )}
       </section>
 
-      <section className="grid min-h-[190px] max-h-[230px] shrink-0 grid-cols-[minmax(0,1.55fr)_minmax(245px,0.82fr)_minmax(300px,1.15fr)] gap-2.5">
+      <section className="grid min-h-[190px] max-h-[230px] shrink-0 grid-cols-[minmax(0,1.55fr)_minmax(300px,1.15fr)] gap-2.5">
         <div className="min-h-0 overflow-hidden rounded-3xl border border-[#2A4D3B] bg-[#163123]/90 p-2 shadow-sm backdrop-blur-md lg:p-3">
           <div className="flex items-center justify-between gap-2">
-            <p className="text-xs font-black uppercase tracking-[0.15em] text-[#F5F2EB] lg:text-sm">{t('screen.roleLevels')}</p>
-            <span className="rounded-full bg-[#0E2218] px-2 py-1 text-[9px] font-bold text-[#A3B8AD] lg:text-[10px]">{t('phase1.supportCost')}</span>
+            <p className="text-sm font-black uppercase tracking-[0.15em] text-[#F5F2EB] lg:text-base">{t('screen.roleLevels')}</p>
+            <span className="rounded-full bg-[#0E2218] px-2 py-1 text-[10px] font-bold text-[#A3B8AD] lg:text-[11px]">{t('phase1.supportCost')}</span>
           </div>
           <div className="mt-2 grid grid-cols-3 gap-2">
             {SCREEN_UPGRADE_COLUMNS.map((column) => (
               <div className="min-w-0 rounded-2xl border border-[#2A4D3B] bg-[#0E2218]/70 p-2 lg:p-2.5" key={column.labelKey}>
-                <p className="truncate border-b border-[#2A4D3B] pb-1.5 text-[10px] font-black uppercase tracking-wide text-[#A3B8AD] lg:text-xs">{t(column.labelKey)}</p>
+                <p className="truncate border-b border-[#2A4D3B] pb-1.5 text-[11px] font-black uppercase tracking-wide text-[#A3B8AD] lg:text-[13px]">{t(column.labelKey)}</p>
                 <div className="mt-2 space-y-2.5">
                   {column.skills.map((skillKey) => {
                     const branch = upgrades[skillKey]
@@ -2927,8 +2922,8 @@ function ScreenView({ gameState, onReturnToLobby, isResetting, resetError }) {
                     return (
                       <div className="min-w-0" key={skillKey}>
                         <div className="flex items-center justify-between gap-1">
-                          <span className="truncate text-[9px] font-bold text-[#A3B8AD] lg:text-[11px]">{t(`screen.skillNames.${skillKey}`)}</span>
-                          <span className="shrink-0 text-[8px] font-black tabular-nums text-[#F5F2EB] lg:text-[10px]">{levelLabel}</span>
+                          <span className="truncate text-[10px] font-bold text-[#A3B8AD] lg:text-xs">{t(`screen.skillNames.${skillKey}`)}</span>
+                          <span className="shrink-0 text-[9px] font-black tabular-nums text-[#F5F2EB] lg:text-[11px]">{levelLabel}</span>
                         </div>
                         <div className="mt-1 h-2.5 overflow-hidden rounded-full bg-white/10 lg:h-3">
                           <div className={`h-full rounded-full transition-[width] duration-700 ease-out ${column.color}`} style={{ width: `${progress}%` }} />
@@ -2942,37 +2937,21 @@ function ScreenView({ gameState, onReturnToLobby, isResetting, resetError }) {
           </div>
         </div>
         <div className="min-h-0 overflow-hidden rounded-3xl border border-[#2A4D3B] bg-[#163123]/90 p-2 shadow-sm backdrop-blur-md lg:p-3">
-          <p className="text-xs font-black uppercase tracking-[0.15em] text-[#F5F2EB] lg:text-sm">{t('screen.quickJoin')}</p>
-          <div className="mt-2 grid grid-cols-[auto_minmax(0,1fr)] items-center gap-3">
-            <div className="rounded-xl bg-white p-1.5 shadow-sm">
-              <QRCodeSVG value={playerJoinUrl} size={88} level="M" includeMargin />
-            </div>
-            <div className="min-w-0">
-              <p className="text-[10px] font-bold text-[#A3B8AD] lg:text-xs">{t('screen.joinGame')}</p>
-              <p className="mt-1 break-all text-[10px] font-black text-[#F5F2EB] lg:text-xs">{playerJoinUrl}</p>
-              <p className="mt-2 text-[10px] font-bold text-[#A3B8AD] lg:text-xs">
-                {t('screen.actionCooldown', { seconds: actionCooldownLabel })}
-              </p>
-              {momentumSeconds > 0 && <p className="mt-1 truncate text-[9px] font-black text-[#4ADE80] lg:text-[10px]">⚡ {t('phase1.momentumBoost', { seconds: momentumSeconds })}</p>}
-            </div>
-          </div>
-        </div>
-        <div className="min-h-0 overflow-hidden rounded-3xl border border-[#2A4D3B] bg-[#163123]/90 p-2 shadow-sm backdrop-blur-md lg:p-3">
           <div className="flex items-center justify-between gap-2">
-            <p className="text-xs font-black uppercase tracking-[0.15em] text-[#F5F2EB] lg:text-sm">{t('screen.activityWall')}</p>
-            <span className="rounded-full bg-[#0E2218] px-2 py-1 text-[9px] font-bold text-[#A3B8AD]">{activityItems.length}</span>
+            <p className="text-sm font-black uppercase tracking-[0.15em] text-[#F5F2EB] lg:text-base">{t('screen.activityWall')}</p>
+            <span className="rounded-full bg-[#0E2218] px-2 py-1 text-[10px] font-bold text-[#A3B8AD]">{activityItems.length}</span>
           </div>
           <div aria-live="polite" className="mt-2 space-y-1">
             {activityItems.length > 0 ? activityItems.map((activity, index) => {
               const { icon, message } = getScreenActivityMessage(activity, t)
               const isHighlighted = activity.type === 'demand' && Number(activity.highlightedUntil || 0) > Date.now()
               return (
-                <p className={`flex items-center gap-2 rounded-xl px-2.5 py-1.5 text-[10px] font-bold lg:text-xs ${isHighlighted ? 'animate-pulse bg-red-700 text-white' : 'bg-[#0E2218]/70 text-[#F5F2EB]'}`} key={`${activity.createdAt}-${activity.type}-${index}`}>
-                  <span className="shrink-0 text-sm lg:text-base">{icon}</span>
+                <p className={`flex items-center gap-2 rounded-xl px-2.5 py-1.5 text-[11px] font-bold lg:text-[13px] ${isHighlighted ? 'animate-pulse bg-red-700 text-white' : 'bg-[#0E2218]/70 text-[#F5F2EB]'}`} key={`${activity.createdAt}-${activity.type}-${index}`}>
+                  <span className="shrink-0 text-base lg:text-lg">{icon}</span>
                   <span className="min-w-0 truncate">{message}</span>
                 </p>
               )
-            }) : <p className="mt-4 rounded-xl bg-[#0E2218]/70 px-3 py-4 text-center text-xs font-bold text-[#A3B8AD]">{t('screen.noActivity')}</p>}
+            }) : <p className="mt-4 rounded-xl bg-[#0E2218]/70 px-3 py-4 text-center text-[13px] font-bold text-[#A3B8AD]">{t('screen.noActivity')}</p>}
           </div>
         </div>
       </section>
