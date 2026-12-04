@@ -711,9 +711,12 @@ function useWaveObserverUnlocks(gameState) {
         const unlockIds = getObserverJoinUnlockIds(currentPhase1, current.players, Date.now())
         let changed = false
         const nextPlayers = { ...(current.players || {}) }
-        unlockIds.forEach((playerId) => {
-          if (nextPlayers[playerId]?.joinActionUnlocked) return
-          nextPlayers[playerId] = { ...nextPlayers[playerId], joinActionUnlocked: true }
+        Object.entries(nextPlayers).forEach(([playerId, player]) => {
+          if (player.role !== 'Observer') return
+          const shouldUnlock = unlockIds.has(playerId)
+          if (Boolean(player.joinActionUnlocked) === shouldUnlock) return
+          if (currentPhase1.substage !== 'WAVE_2' && !shouldUnlock) return
+          nextPlayers[playerId] = { ...player, joinActionUnlocked: shouldUnlock }
           changed = true
         })
         if (!changed) return undefined
@@ -950,7 +953,7 @@ function getObserverJoinUnlockIds(phase1, players, now = Date.now()) {
 
   if (wave === 'WAVE_2') {
     return new Set(observers
-      .filter(([, player], index) => Number(player.awakeningProgress || 0) >= 25 || index < 6)
+      .filter(([, player]) => Number(player.awakeningProgress || 0) >= 25)
       .map(([playerId]) => playerId))
   }
 
@@ -1397,7 +1400,9 @@ function PlayerView({ gameState }) {
       : Date.now(),
   )
   const observerCanJoinAction = Boolean(
-    player?.convinced || player?.joinActionUnlocked || autoUnlockedObserverIds.has(playerId),
+    phase1State.substage === 'WAVE_2'
+      ? autoUnlockedObserverIds.has(playerId)
+      : player?.convinced || player?.joinActionUnlocked || autoUnlockedObserverIds.has(playerId),
   )
   const actionRoleIds = ['Tree Planter', 'Community Organizer', 'Publicity Campaigner']
   const allActionRolesFull = actionRoleIds.every(
@@ -1561,10 +1566,11 @@ function PlayerView({ gameState }) {
         const currentPhase1 = { ...DEFAULT_PHASE1_STATE, ...(current.phase1 || {}) }
         const autoUnlockedIds = getObserverJoinUnlockIds(currentPhase1, current.players)
         const observerCanPromote = currentPlayer.role === 'Observer'
-          && (currentPlayer.convinced || currentPlayer.joinActionUnlocked || autoUnlockedIds.has(playerId))
+          && (currentPhase1.substage === 'WAVE_2'
+            ? autoUnlockedIds.has(playerId)
+            : currentPlayer.convinced || currentPlayer.joinActionUnlocked || autoUnlockedIds.has(playerId))
         const canExceedWaveLimit = canExceedWaveOneRoleLimit(currentPhase1, currentPlayer)
-        if (currentPlayer.role === 'Observer' && role !== 'Observer'
-          && !observerCanPromote && currentPhase1.allowRoleSwitch === false) return undefined
+        if (currentPlayer.role === 'Observer' && role !== 'Observer' && !observerCanPromote) return undefined
         if (currentPlayer.role && currentPlayer.role !== 'Observer' && currentPlayer.role !== role
           && currentPhase1.allowRoleSwitch === false) return undefined
         const playerEntries = Object.entries(current.players)
@@ -1602,7 +1608,7 @@ function PlayerView({ gameState }) {
         }
       })
       if (!result.committed) {
-        setError(currentRole === 'Observer' && !observerCanJoinAction && phase1State.allowRoleSwitch === false
+        setError(currentRole === 'Observer' && !observerCanJoinAction
           ? t('phase1.observerPersuasionRequired')
           : t('phase1.roleFull'))
         return
@@ -2382,7 +2388,7 @@ function PlayerView({ gameState }) {
         {currentRole === 'Observer' && solutionAvailable && !observerCanJoinAction && <div className="mt-4 rounded-2xl border border-leaf/30 bg-moss p-4"><p className="font-black">{t('phase1.solutionCard')}</p><p className="mt-1 text-sm text-forest/70">{Number(player.awakeningProgress || 0) >= 70 ? t('phase1.readyForPersuasion') : t('phase1.needCampaignerPersuasion')}</p><button className="mt-4 w-full rounded-xl bg-forest px-4 py-3 font-bold text-white hover:bg-leaf disabled:cursor-not-allowed disabled:opacity-40" disabled={Number(player.awakeningProgress || 0) < 70} onClick={convinceObserver}>{t('phase1.convinced')}</button></div>}
         {currentRole === 'Observer' && observerCanJoinAction && <button className="mt-5 w-full rounded-2xl bg-forest px-4 py-4 font-black text-white hover:bg-leaf" onClick={() => setSelectedRole('choose')}>{t('phase1.joinAction')}</button>}
         {currentRole !== 'Observer' && phase1State.allowRoleSwitch !== false && <button className="mt-5 text-sm font-bold text-leaf underline" onClick={() => setSelectedRole('choose')}>{t('player.changeRole')}</button>}
-        {currentRole === 'Observer' && phase1State.allowRoleSwitch !== false && <button className="mt-5 text-sm font-bold text-leaf underline" onClick={() => setSelectedRole('choose')}>{t('player.changeRole')}</button>}
+        {currentRole === 'Observer' && observerCanJoinAction && phase1State.allowRoleSwitch !== false && <button className="mt-5 text-sm font-bold text-leaf underline" onClick={() => setSelectedRole('choose')}>{t('player.changeRole')}</button>}
         {selectedRole && (
           <div className="mt-5 grid gap-2">
             {currentRole === 'Observer'
@@ -2954,8 +2960,16 @@ function AdminView({ gameState }) {
         }
         const nextPlayers = { ...(current.players || {}) }
         if (current.phase === 'PHASE_1' && isWaveChange) {
-          getObserverJoinUnlockIds(nextPhase1, nextPlayers, now).forEach((playerId) => {
-            nextPlayers[playerId] = { ...nextPlayers[playerId], joinActionUnlocked: true }
+          const unlockIds = getObserverJoinUnlockIds(nextPhase1, nextPlayers, now)
+          Object.entries(nextPlayers).forEach(([playerId, player]) => {
+            if (substage === 'WAVE_2' && player.role === 'Observer') {
+              nextPlayers[playerId] = {
+                ...player,
+                joinActionUnlocked: unlockIds.has(playerId),
+              }
+            } else if (unlockIds.has(playerId)) {
+              nextPlayers[playerId] = { ...player, joinActionUnlocked: true }
+            }
           })
         }
         return {
